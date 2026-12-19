@@ -47,7 +47,7 @@ Write it from the plan document as it stands, not from memory of the discussion:
 |---|---|
 | `Antigravity` | this skill |
 | `Codex` | `/adversarial-plan-reviewer:codex` |
-| `Claude` | `/adversarial-plan-reviewer:claude` |
+| `Claude` | `/adversarial-plan-reviewer:claude`, which shows its command and asks before starting it |
 | `Approve without review` — `Review` only | no review: write the *skipped* line below and call `ExitPlanMode` |
 
 **Another pass** — the final question of the response protocol — goes to the reviewer of the first pass, with no `Reviewer` question: it checks that its own points were resolved. Another reviewer only if the user names one.
@@ -279,7 +279,7 @@ $FRAMING
 $(cat "$PLAN")
 --- END DOCUMENT UNDER REVIEW ---"
 
-# No --dangerously-skip-permissions here, on purpose: see the constraints below and section 4.
+# Only the six listed commands are allowed; any other needs a permission, and is refused: see section 4.
 agy --mode plan --sandbox --agent plan-reviewer --add-dir "$PROJECT" --settings "$AGY_SETTINGS" --model "$REVIEW_MODEL" --print-timeout "${REVIEW_TIMEOUT}s" --output-format stream-json -p "$PROMPT" <"/dev/null" >"$OUT" 2>"$ERR"
 RC=$?
 
@@ -304,7 +304,7 @@ Constraints:
 - **Four flags, and they are one unit.** `--mode plan` is agy's read-only execution mode, `--sandbox` runs commands under the operating system's sandbox, `--agent plan-reviewer` is the reviewer with `read_file` and `run_command` alone, and `--settings "$AGY_SETTINGS"` is the list of commands that run (section 4). Do not drop one and keep the rest.
 - **`--settings` carries the command list, and it replaces the user's own.** Measured with `agy -p "/permissions"`, which answers without starting a turn: a `permissions.allow` passed in `--settings` **replaces** the `allow` list of `~/.gemini/antigravity-cli/settings.json` for that run, and leaves the file untouched; a `deny` passed alone is added to the user's list instead. Relying on the user's list would hand the reviewer every command they ever allowed for their own sessions. On the machine where this was measured that meant `python3` and `git`, and both can write. The repository under review cannot widen the list either: six candidate project files granting `command(touch)` added nothing, in a workspace marked trusted. `AGY_SETTINGS` is the same string in both blocks. `rg` is not on it, because `rg --pre <program>` runs a program on every file it searches.
 - **No `--effort`.** The reasoning level is in the model's name, `-low` to `-xhigh`, and since agy 1.3.4 a name that carries it rejects the flag: `--effort is not supported for model …`.
-- **`--dangerously-skip-permissions` stays out.** It would approve every command, not only the six of the list, writes included, for a run that is meant to read. Claude Code's own classifier refuses to launch a command that carries it anyway (README, *Known traps*).
+- **Nothing beyond the six commands is approved.** Never add a flag that approves every tool: it would let writes through, in a run that is meant to read.
 - **`--output-format stream-json` is what makes the failure legible**, and it is why this block ends in `jq` rather than `cat`. A refused read, an artefact written instead of an answer, a subagent the run never waits for — all three used to arrive as *plausible text or silence* and had to be told apart by reading stderr. As events they are one query each: an empty `result.response` is a failed run, a `step_update` in `state:"ERROR"` carries the tool **and its target** — `CommandLine` for `run_command`, `Path` for `read_file` — a `run_command` in `state:"DONE"` carries its output in `tool_info.output`, and `init.conversation_id` is what lets an interrupted review resume instead of paying for it twice. The critique itself lives in `.result.response`.
 - **`CRITIC` and `FRAMING` are one unit.** The block above carries the plan-critic pair. For a document that is not about this code, both lines change together:
 
@@ -341,7 +341,7 @@ On agy 1.4, granting command prefixes one at a time never converged: the default
 
 **The sandbox fences the home directory, not every path.** `read_file` refuses any path outside the workspace. Commands run under the operating system's sandbox: a file in the user's home outside the workspace fails with `Operation not permitted`, but `/tmp`, `$TMPDIR` and `/etc` are readable — and `$TMPDIR` holds the files of earlier reviews. `plan-critic.md` limits *open it* to the repository and sends outside paths to *What I could not verify*, which is all the Codex side has, where reads are not fenced at all. The agent's body states the two refusals as facts of its environment.
 
-**It is the same move as `--allowedTools "Read,Grep,Glob"` on the Claude side.** The environment is set — the tools by the agent, the commands by the list — and the reviewer is told nothing about how to work.
+**It is the same move as `--tools "Read,Grep,Glob"` on the Claude side.** The environment is set — the tools by the agent, the commands by the list — and the reviewer is told nothing about how to work.
 
 **Do not set `excludeDefaultComponents: true` on the agent.** It also drops the prompt section that tells the agent where its workspace is: the agent guessed `/workspace`, and the read was refused.
 
@@ -375,7 +375,7 @@ Then **stop**. Do not grant anything on their behalf, do not re-run, do not swit
 - a `step_update` in `state: "ERROR"` whose message begins `permission check failed for command`, with `command` in `result.denied_actions`;
 - a `run_command` step in `state: "DONE"` with an empty `tool_info.output`, and on stderr `jetski: no output produced — a tool required the "command" permission that headless mode cannot prompt for, so it was auto-denied`. Do not read `DONE` as success here: the command never ran.
 
-The reviewer tried a command outside the list, or a form the list does not cover — a redirection, a `;` chain, a `$(…)`. If a critique came back anyway, it is a review: report the refused command with it, as a fact about the run. If the run ended empty, it failed. Either way the list is the reviewer's environment: never offer to add a command to it, and never offer `--dangerously-skip-permissions`. One exception is a bug in the command line, not a refusal: an ordinary `ls`, `grep` or `cat` refused means `--settings "$AGY_SETTINGS"` is missing, and the user's own list applied instead. Fix the command line.
+The reviewer tried a command outside the list, or a form the list does not cover — a redirection, a `;` chain, a `$(…)`. If a critique came back anyway, it is a review: report the refused command with it, as a fact about the run. If the run ended empty, it failed. Either way the list is the reviewer's environment: never offer to add a command to it, and never offer a flag that approves everything. One exception is a bug in the command line, not a refusal: an ordinary `ls`, `grep` or `cat` refused means `--settings "$AGY_SETTINGS"` is missing, and the user's own list applied instead. Fix the command line.
 
 **The run was interrupted** — stderr says `There was a network issue connecting to the server`, with an `AGY_ERROR` line marked `retryable`, and the process exits 3. Report it and offer to **resume** the same review with `--conversation "<id>"` and the same flags, rather than start again. Measured: a review cut by a network error resumed, kept what it had read, and finished. *«The run was interrupted by a network error. Continue the review now and output the complete critique as your final response text.»* is enough of a prompt, since the critic and the document are already in that conversation. Offer; do not resume on your own.
 

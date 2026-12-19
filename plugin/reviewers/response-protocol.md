@@ -109,7 +109,7 @@ The close below lives in the conversation and scrolls away. The plan document do
 > 8 points proposed (4 BLOCKING, 3 SHOULD-FIX, 1 NOTE) — awaiting the user's choice.
 ```
 
-The same form for the other reviewers, with `Claude Code (<model>)` or ``Codex (`gpt-6.1-sol`, high)`` in the first line.
+The same form for the other reviewers, with `Claude Code (<model>)` or ``Codex (`gpt-6.3-astra`, high)`` in the first line.
 
 **In phase B** it becomes final — one line per line of section 5's close, the same three facts, not a second summary invented for the occasion:
 
@@ -142,7 +142,7 @@ The third line, one of four:
 
 Quote the reviewer's own error in that first line, trimmed. Do not substitute a cause of your own: naming the wrong one is how a diagnosis nobody re-checks ends up stamped on every plan.
 
-**When the review never started** because the preflight stopped before any run — `agy` not found, the reviewer agent missing or outdated, or the review model not in `agy models`; `codex` not found, or no `timeout` / `gtimeout` for it — there is no reviewer error to quote, so the block says what stopped it:
+**When the review never started** because the preflight stopped before any run — `agy` not found, the reviewer agent missing or outdated, or the review model not in `agy models`; `codex` not found, or no `timeout` / `gtimeout` for it; the command of the second Claude Code not approved by the user — there is no reviewer error to quote, so the block says what stopped it:
 
 ```
 > **Review**: Antigravity not run — `agy` not found.
@@ -168,6 +168,11 @@ Quote the reviewer's own error in that first line, trimmed. Do not substitute a 
 
 ```
 > **Review**: Codex not run — no `timeout` or `gtimeout` on this machine.
+> Plan NOT verified.
+```
+
+```
+> **Review**: Claude Code not run — the user did not approve the command.
 > Plan NOT verified.
 ```
 

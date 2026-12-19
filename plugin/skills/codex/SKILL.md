@@ -21,7 +21,7 @@ Only when the user names Codex — or OpenAI — as the reviewer, in the request
 
 Write it from the plan document as it stands, not from memory of the discussion. It goes to the user only: the reviewer still gets the document and nothing else. Not on another pass, where the user has the diff.
 
-This reviewer never starts on its own. Picked in a question, it is named: that answer is the request, so run it without asking again. Another pass stays with it, unless the user names a different reviewer. The rest follows the response protocol like the other reviewers: you propose `ACCEPT` / `REJECT` for each point, the user chooses which points to take, and the plan changes on those alone.
+This reviewer never starts on its own. Picked in a question, it is named: that answer is the user's go-ahead, so run it. Another pass stays with it, unless the user names a different reviewer. The rest follows the response protocol like the other reviewers: you propose `ACCEPT` / `REJECT` for each point, the user chooses which points to take, and the plan changes on those alone.
 
 The trace rule is the one the other skills carry: whatever the outcome, the plan document ends up with a `> **Review**: …` block right after its title — section 4 of the response protocol.
 
@@ -59,7 +59,7 @@ Codex has no wall-clock flag and no turn cap of its own, so an external `timeout
 
 The probe is a **dress rehearsal of the review**. Identical: every flag — the sandbox, the approval policy, the model and its effort, the configuration isolation, the `--disable` set, the event transport, the final-message file. Lowered: the prompt, the ceiling (`120`), and the temporary directory, which is the probe's own — every run gets a fresh one — so that no run can read another's leftovers. Never soften the first group to make the probe pass — a rehearsal under a friendlier command line predicts nothing about the performance. If one flag changes, it changes in both blocks.
 
-**The model and its effort stay the review's, on purpose.** The Antigravity probe runs on a model of its own, because there `agy models` checks the review's pin first. Codex has no command that lists models, so here the probe is the only check of the pin, and the pin is model and effort as one setting. A probe at a lower effort would stop checking the exact pair the review runs, to save a few seconds of a ten-second run. Whether the API would reject a pair it does not support is not measured.
+**The model and its effort stay the review's, on purpose.** The Antigravity probe runs on a model of its own, because there `agy models` checks the review's pin first. Codex lists its models only through a debugging command, `codex debug models`, which this skill does not rely on, so here the probe is the only check of the pin, and the pin is model and effort as one setting. A probe at a lower effort would stop checking the exact pair the review runs, to save a few seconds of a ten-second run. Whether the API would reject a pair it does not support is not measured.
 
 It asks for **the root listing on purpose**: it is the reviewer's first act of exploration, done with the tools the review will use. About ten seconds settle what a review would otherwise discover at the end of a quarter of an hour: credentials, the model pin, the flags this CLI version accepts, the sandbox starting, and the reviewer reaching this directory.
 
@@ -72,13 +72,13 @@ RUN_DIR=$(mktemp -d "${TMPDIR:-/tmp}/plan-review-probe-codex.XXXXXX") || exit 1
 OUT="$RUN_DIR/final.md"
 EVENTS="$RUN_DIR/events.jsonl"
 ERR="$RUN_DIR/stderr.log"
-REVIEW_MODEL="${PLAN_REVIEW_CODEX_MODEL:-gpt-6.1-sol}"
+REVIEW_MODEL="${PLAN_REVIEW_CODEX_MODEL:-gpt-6.3-astra}"
 PROBE="List the names of the files and directories at the root of your working directory, one per line, hidden ones included, nothing else — no commentary, no code fences."
 
 echo "=== the real root ==="; ls -A
-"$TO" 120 codex --ask-for-approval never exec \
+"$TO" 120 codex exec \
   --sandbox read-only --cd "$PROJECT" --model "$REVIEW_MODEL" \
-  -c model_reasoning_effort="high" -c web_search="disabled" \
+  -c model_reasoning_effort="high" -c approval_policy="on-request" -c web_search="disabled" \
   --ignore-user-config --ignore-rules \
   --disable apps --disable plugins --disable goals --disable image_generation --disable hooks \
   --json --color never --output-last-message "$OUT" \
@@ -156,7 +156,7 @@ RUN_DIR=$(mktemp -d "${TMPDIR:-/tmp}/plan-review-codex.XXXXXX") || exit 1
 OUT="$RUN_DIR/final.md"
 EVENTS="$RUN_DIR/events.jsonl"
 ERR="$RUN_DIR/stderr.log"
-REVIEW_MODEL="${PLAN_REVIEW_CODEX_MODEL:-gpt-6.1-sol}"
+REVIEW_MODEL="${PLAN_REVIEW_CODEX_MODEL:-gpt-6.3-astra}"
 # The tier chosen above goes here. Seconds, bare integer.
 REVIEW_TIMEOUT="${PLAN_REVIEW_TIMEOUT:-900}"
 
@@ -176,10 +176,10 @@ $FRAMING
 $(cat "$PLAN")
 --- END DOCUMENT UNDER REVIEW ---"
 
-# No --dangerously-bypass-approvals-and-sandbox here, on purpose: see the constraints below and section 4.
-"$TO" "$REVIEW_TIMEOUT" codex --ask-for-approval never exec \
+# The sandbox and the approval policy both stay on: see the constraints below and section 4.
+"$TO" "$REVIEW_TIMEOUT" codex exec \
   --sandbox read-only --cd "$PROJECT" --model "$REVIEW_MODEL" \
-  -c model_reasoning_effort="high" -c web_search="disabled" \
+  -c model_reasoning_effort="high" -c approval_policy="on-request" -c web_search="disabled" \
   --ignore-user-config --ignore-rules \
   --disable apps --disable plugins --disable goals --disable image_generation --disable hooks \
   --json --color never --output-last-message "$OUT" \
@@ -202,9 +202,9 @@ echo "=== stderr ==="; head -c 1000 "$ERR"
 
 Constraints:
 
-- **`--ask-for-approval never` goes before `exec`.** It is a global option — `codex exec --help` does not list it — and `-a never` is its short form. With it, a call the sandbox refuses comes back to the model as an error instead of waiting for an approval headless can never give.
-- **`--sandbox read-only` and the `--disable` set are one unit, and they are the reviewer's environment** (section 4). Never drop one to make a run pass, never add `--dangerously-bypass-approvals-and-sandbox`, and never add `--skip-git-repo-check` on your own.
-- **The model is pinned to `gpt-6.1-sol` with `model_reasoning_effort="high"`**, and the two are one setting. Override the model with `PLAN_REVIEW_CODEX_MODEL` — its own variable, because `PLAN_REVIEW_MODEL` carries a Gemini name for the Antigravity skill. `--ignore-user-config` means the `model` and effort in the user's `config.toml` do not apply: the pin is what runs. The events do not report the model, so the stamp names the one passed: `Codex (\`gpt-6.1-sol\`, high)`.
+- **`approval_policy="on-request"` keeps approvals on.** The reviewer may ask to run something outside the sandbox, and a headless run has nobody to say yes, so Codex rejects the request at once and the model carries on: nothing waits, and nothing runs unapproved. It is passed with `-c` because that is what takes effect: the global flag for it, before `exec`, is ignored on `codex-cli 0.179.0`, measured. Codex prints a `WARNING: This thread is configured to ask a human for approval` on stderr, with ways to turn that off: it is expected, and none of them is to be followed.
+- **`--sandbox read-only` and the `--disable` set are one unit, and they are the reviewer's environment** (section 4). Never drop one to make a run pass, never add a flag that turns the sandbox or the approvals off, and never add `--skip-git-repo-check` on your own.
+- **The model is pinned to `gpt-6.3-astra` with `model_reasoning_effort="high"`**, and the two are one setting. Override the model with `PLAN_REVIEW_CODEX_MODEL` — its own variable, because `PLAN_REVIEW_MODEL` carries a Gemini name for the Antigravity skill. `--ignore-user-config` means the `model` and effort in the user's `config.toml` do not apply: the pin is what runs. The events do not report the model, so the stamp names the one passed: `Codex (\`gpt-6.3-astra\`, high)`.
 - **`-c web_search="disabled"`** keeps the reviewer on the repository, like the other two, which have no web tool either. Measured: it removes `web__run`.
 - **`</dev/null` is not decoration.** `codex exec` reads stdin even when the prompt is an argument — it says `Reading additional input from stdin...` on stderr. The prompt goes in as an argument.
 - **A fresh `RUN_DIR` for every run, probe and review alike.** `--output-last-message` writes its file only when a turn completes. With a fixed path, a run that dies would leave an earlier run's critique in place, and two reviews running at once — two sessions share `$TMPDIR` — could each read the other's. Either would read as this run's critique, `VERDICT:` and all.
@@ -224,9 +224,9 @@ Constraints:
 
 ## 4. Why the reviewer runs this way
 
-Every fact here was measured on `codex-cli 0.166.0`, from Claude Code in auto mode, on a disposable git repository.
+Every fact here was measured from Claude Code in auto mode, on a disposable git repository: on `codex-cli 0.166.0`, and again on 0.179.0 where it says so.
 
-**The shell stays, inside a sandbox.** Codex explores through the shell, and here that is fine: `--sandbox read-only` runs what the model executes under the operating system's sandbox — seatbelt, on macOS. Without a model, `codex sandbox -P :read-only` reads a file and fails `touch` with `Operation not permitted`, inside the working directory and outside it. In a model run, a shell write came back `zsh:1: operation not permitted`; `apply_patch`, a built-in tool rather than a shell command, was refused too — `patch rejected: writing is blocked by read-only sandbox; rejected by user approval settings`; and a subagent started through `collaboration.spawn_agent` met the same refusal, so it inherits the sandbox. The repository came out byte for byte identical every time.
+**The shell stays, inside a sandbox.** Codex explores through the shell, and here that is fine: `--sandbox read-only` runs what the model executes under the operating system's sandbox — seatbelt, on macOS. Without a model, `codex sandbox -P :read-only` reads a file and fails `touch` with `Operation not permitted`, inside the working directory and outside it. In a model run, a shell write came back `zsh:1: operation not permitted`; `apply_patch`, a built-in tool rather than a shell command, was refused too — `patch rejected: writing is blocked by read-only sandbox; rejected by user approval settings`; and a subagent started through `collaboration.spawn_agent` met the same refusal, so it inherits the sandbox. The repository came out byte for byte identical every time. On 0.179.0, with `gpt-6.3-astra` and the approval policy above, the same attempts ended the same way: `touch` came back `Operation not permitted`, the request to run it outside the sandbox and the `apply_patch` came back `approval request failed`, a subagent's request was refused too, and no file was created.
 
 This is not the Antigravity arrangement, on purpose. agy's reviewer has a shell too, since agy 1.5 left no other way to explore, but what makes it safe there is a list of six commands passed with `--settings` on every run, outside which headless agy refuses (the Antigravity skill, section 4). Codex keeps the whole shell because its sandbox refuses every write. Each transport sets its own boundary with its own mechanism; do not carry one into another.
 
@@ -258,11 +258,11 @@ Follow section 0 of the response protocol: report the error, give the remedy, **
 
 **Not logged in** — stderr speaks of login or authentication. Not measured here: the exact wording is to be recorded the first time it is seen. Tell the user to log in once, in another terminal — `codex login` — and wait.
 
-**Model rejected** — the error names the model. Report it and offer `PLAN_REVIEW_CODEX_MODEL=<another>`; never change the model on your own. Not measured here.
+**Model rejected** — the error names the model. Report it and offer `PLAN_REVIEW_CODEX_MODEL=<another>` — `gpt-6.1-sol`, the previous pin, for one; never change the model on your own. Not measured here.
 
 **A tool call was refused** — a `codex_core::tools::router: error=` line in stderr, almost always a write the sandbox stopped. If the run carried on and a critique came back, it is a review: report the refusal with it, as a fact about the run. Do not offer to loosen anything.
 
-**The sandbox does not start** — report the error as it is. Never suggest disabling the sandbox, or the bypass flag, as the remedy.
+**The sandbox does not start** — report the error as it is. Never suggest turning the sandbox off as the remedy.
 
 **The run was interrupted** — a `turn.failed` or `error` event, no `$OUT`. Quote the error lines and offer a **new** run; not a resume (section 4). Offer; do not run it.
 

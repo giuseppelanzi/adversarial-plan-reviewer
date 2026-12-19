@@ -26,7 +26,7 @@ flowchart TD
 ```
 
 - **Three reviewers, none the default.** Antigravity, Codex or headless Claude Code; you pick one each time. A model from another vendor does not share Claude's blind spots. A second Claude does, but it checks a plan against the code just as carefully.
-- **Read-only.** The reviewer cannot change anything. Each one is locked down in its own way: Antigravity runs as an agent whose only commands are six read-only ones, set on every run, Claude with a read-only tool allowlist, Codex inside the operating system's sandbox.
+- **Read-only.** The reviewer cannot change anything. Each one is locked down in its own way: Antigravity runs as an agent whose only commands are six read-only ones, set on every run, Claude starts with three tools that only read, Codex inside the operating system's sandbox.
 - **Evidence, not opinions.** Every point cites a `file:line` and carries a label: `[BLOCKING]`, `[SHOULD-FIX]` or `[NOTE]`. The verdict is `FAIL` if and only if at least one point is blocking.
 - **A trace in the plan.** A `> **Review**:` line under the plan's title says whether the review ran, failed or was skipped, and it stays in the plan you approve.
 
@@ -60,12 +60,50 @@ The plugin is active in every repository you open with Claude Code, not only the
 
 To turn all of this off for a while, disable the plugin from `/plugin`.
 
+## What each reviewer runs
+
+Each review is one command in your local shell. Before the first one of a conversation, a short check asks the reviewer to list the root of your repository, under the same permissions. None of these commands turns permission prompts off. A review has nobody to answer a prompt, so whatever would need one is refused.
+
+The numbers below are the middle of three time limits (see *Customization*); the check has shorter ones and, on Antigravity, a faster model. `timeout` is `gtimeout` where that is the name you have. Without either, Codex does not run and Claude runs with its limit on turns alone.
+
+**Claude** starts a second Claude Code. The first time in a conversation, Claude shows you this command and asks before running it:
+
+```
+timeout 900 claude -p --permission-mode plan --tools "Read,Grep,Glob" --strict-mcp-config \
+  --max-turns 40 --output-format json "<critic + document>" </dev/null
+```
+
+It has three tools, `Read`, `Grep` and `Glob`, and none of your MCP servers. Your settings and hooks stay on.
+
+**Codex** runs in a read-only sandbox, with approvals on and your account's connectors off:
+
+```
+timeout 900 codex exec --sandbox read-only --cd <repository> --model gpt-6.3-astra \
+  -c model_reasoning_effort="high" -c approval_policy="on-request" -c web_search="disabled" \
+  --ignore-user-config --ignore-rules \
+  --disable apps --disable plugins --disable goals --disable image_generation --disable hooks \
+  --json --color never --output-last-message <file> "<critic + document>" </dev/null
+```
+
+**Antigravity** runs in plan mode and in a sandbox, as the `plan-reviewer` agent you installed:
+
+```
+agy --mode plan --sandbox --agent plan-reviewer --add-dir <repository> \
+  --settings '{"permissions":{"allow":["command(ls)","command(grep)","command(cat)","command(head)","command(tail)","command(wc)"]}}' \
+  --model gemini-4-neon-xhigh --print-timeout 1800s --output-format stream-json -p "<critic + document>" </dev/null
+```
+
+`--settings` allows six commands that only read, `ls`, `grep`, `cat`, `head`, `tail` and `wc`, so the reviewer can look around your repository. The list holds for that run alone, in place of your own agy list, and your agy settings are not touched. Any other command is refused.
+
+The critic is the reviewer's instructions. It ships with the plugin in `plugin/reviewers/`, and each skill adds a few lines on how to treat the document and deliver the answer. The document is the plan, or the file, you asked to review.
+
 ## Where your data goes
 
 The plugin has no server and collects nothing. The reviewer is a command line tool you installed, and it runs under your own account with that vendor:
 
-- **What is sent:** the plan or document under review, and every file the reviewer opens in your repository. It goes to Google for Antigravity, OpenAI for Codex, Anthropic for Claude, under the terms of your account with them.
-- **Where the reviewer can read:** Antigravity cannot read your home folder outside the repository, but it can read temporary and system folders such as `/tmp` and `/etc`. Codex can read anywhere: its sandbox blocks writes, not reads. Beyond that, only the critic's instructions keep either one inside the repository.
+- **What is sent:** the plan or document under review, the names of the files and folders at the root of your repository, which the first check lists whatever the document is about, and every file the reviewer opens. It goes to Google for Antigravity, OpenAI for Codex, Anthropic for Claude, under the terms of your account with them.
+- **Where the reviewer can read:** Antigravity cannot read your home folder outside the repository, but it can read temporary and system folders such as `/tmp` and `/etc`. Codex can read anywhere: its sandbox blocks writes, not reads. Claude is not confined to the repository either. Beyond that, only the critic's instructions keep a reviewer inside the repository.
+- **What stays on your machine:** the reviewer's output, in your temporary folder. The plugin does not delete it.
 - **Repository instructions:** Codex reads the repository's `AGENTS.md` as instructions, and headless Claude reads `CLAUDE.md`.
 
 ## Usage
@@ -106,7 +144,7 @@ The line takes one of four forms: the review **ran**, it **failed** (`Plan NOT v
 ## Customization
 
 - **Critic prompts:** `plugin/reviewers/plan-critic.md` and `plugin/reviewers/doc-critic.md`. Every reviewer uses the same two, so you can compare reviewers on the same document.
-- **Models:** Antigravity reviews with `gemini-4-neon-xhigh` and runs its first check on the faster `gemini-4-hydrogen-low`. Codex uses `gpt-6.1-sol` at high effort. Override them with `PLAN_REVIEW_MODEL` (for example `gemini-4-neon-high` if you are short on time), `PLAN_REVIEW_PROBE_MODEL` and `PLAN_REVIEW_CODEX_MODEL`.
+- **Models:** Antigravity reviews with `gemini-4-neon-xhigh` and runs its first check on the faster `gemini-4-hydrogen-low`. Codex uses `gpt-6.3-astra` at high effort. Override them with `PLAN_REVIEW_MODEL` (for example `gemini-4-neon-high` if you are short on time), `PLAN_REVIEW_PROBE_MODEL` and `PLAN_REVIEW_CODEX_MODEL`.
 - **Time limits:** an Antigravity review gets 10, 30 or 60 minutes, a Codex or Claude review 5, 15 or 30, chosen from the size of the document and of the repository. Override with `PLAN_REVIEW_TIMEOUT`, in seconds, and on the Claude side `PLAN_REVIEW_MAX_TURNS`.
 
 Set the variables in the environment you start Claude Code from.
