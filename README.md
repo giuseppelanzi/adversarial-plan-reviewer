@@ -26,9 +26,9 @@ flowchart TD
 ```
 
 - **Three reviewers, none the default.** Antigravity, Codex or headless Claude Code; you pick one each time. A model from another vendor does not share Claude's blind spots. A second Claude does, but it checks a plan against the code just as carefully.
-- **Read-only.** The reviewer cannot change anything. Each one is locked down in its own way: Antigravity runs as an agent whose only commands are six read-only ones, set on every run, Claude starts with three tools that only read, Codex inside the operating system's sandbox.
-- **Evidence, not opinions.** Every point cites a `file:line` and carries a label: `[BLOCKING]`, `[SHOULD-FIX]` or `[NOTE]`. The verdict is `FAIL` if and only if at least one point is blocking.
-- **A trace in the plan.** A `> **Review**:` line under the plan's title says whether the review ran, failed or was skipped, and it stays in the plan you approve.
+- **Read-only.** The reviewer cannot change anything. Each one is locked down in its own way: Antigravity runs in plan mode, with six read-only commands and nothing else allowed, Claude starts with three tools that only read, Codex inside the operating system's sandbox.
+- **Evidence, not opinions.** A point about existing code cites a `file:line`; in a document that is not about this code, it quotes the passage it criticizes. An omission has nothing to cite: it names what is missing and what breaks without it. Every point carries a label: `[BLOCKING]`, `[SHOULD-FIX]` or `[NOTE]`. The verdict is `FAIL` if and only if at least one point is blocking.
+- **A trace in the plan.** Claude is told to write a `> **Review**:` line under the plan's title, saying whether the review ran, failed or was skipped. It stays in the plan you approve.
 
 ## Install
 
@@ -43,13 +43,13 @@ Then set up at least one reviewer. You only need the ones you plan to use.
 
 | Reviewer | Command line tool | One-time setup |
 |---|---|---|
-| Antigravity | `agy` 1.5.14 or later | Log in once by running `agy` in a terminal. Install the read-only reviewer agent: the first review gives you the command. |
+| Antigravity | `agy` 1.6.1 or later (`agy update`) | Log in once by running `agy` in a terminal. |
 | Codex | `codex`, plus `timeout` or `gtimeout` | `codex login` |
 | Claude | `claude`, already there | none |
 
-All three also need `jq`. On macOS, `brew install jq coreutils` installs `jq` and `gtimeout`.
+All three also need `jq`. On macOS, `brew install jq coreutils` installs `jq` and `gtimeout`. The command the plugin runs Codex with needs a git repository: anywhere else, Codex refuses to start.
 
-About the Antigravity agent: it lives in agy's own configuration, which a Claude Code plugin cannot write to. So the first Antigravity review stops and gives you the command, with the path already filled in. Run it once per machine. If an update changes the agent, the plugin notices and asks you to run it again.
+If you installed the Antigravity reviewer agent for version 1.4.0 or earlier, you can delete `~/.gemini/config/agents/plan-reviewer.md`. The plugin no longer uses it, and does not touch it.
 
 ## What changes once it is installed
 
@@ -58,13 +58,15 @@ The plugin is active in every repository you open with Claude Code, not only the
 - **A question on every non-trivial plan.** When a plan is ready, Claude sums it up in a few lines — what it does, the files it touches, its algorithms or design choices — and asks: *The plan is ready. Send it to a reviewer before approving it?*, with `Antigravity`, `Codex`, `Claude` and `Approve without review`. Trivial plans get no question: a rename, a one-line fix, a mechanical edit to one file.
 - **Plan mode, proposed.** Outside plan mode, before a non-trivial change, Claude proposes switching to plan mode. If you decline, it carries on as you asked, without a review. If you have already told it to go ahead without a plan, it does not propose it.
 
+Both are instructions to Claude, not checks the plugin enforces, so Claude can miss one. If the question does not come, ask for the review yourself.
+
 To turn all of this off for a while, disable the plugin from `/plugin`.
 
 ## What each reviewer runs
 
-Each review is one command in your local shell. Before the first one of a conversation, a short check asks the reviewer to list the root of your repository, under the same permissions. None of these commands turns permission prompts off. A review has nobody to answer a prompt, so whatever would need one is refused.
+Each review is one command in your local shell. Once per conversation and per folder, before the first review, Claude tells you what is sent and to whom, and a short check asks the reviewer to list the files in the folder Claude is working in, under the same permissions. None of these commands turns permission prompts off. A review has nobody to answer a prompt, so whatever would need one is refused.
 
-The numbers below are the middle of three time limits (see *Customization*); the check has shorter ones and, on Antigravity, a faster model. `timeout` is `gtimeout` where that is the name you have. Without either, Codex does not run and Claude runs with its limit on turns alone.
+The numbers below are the middle of three time limits (see *Customization*); the check has lower ones and, on Antigravity, a faster model. `timeout` is `gtimeout` where that is the name you have. Without either, Codex does not run and Claude runs with its limit on turns alone.
 
 **Claude** starts a second Claude Code. The first time in a conversation, Claude shows you this command and asks before running it:
 
@@ -78,22 +80,25 @@ It has three tools, `Read`, `Grep` and `Glob`, and none of your MCP servers. You
 **Codex** runs in a read-only sandbox, with approvals on and your account's connectors off:
 
 ```
-timeout 900 codex exec --sandbox read-only --cd <repository> --model gpt-6.3-astra \
+timeout 900 codex exec --sandbox read-only --cd <working directory> --model gpt-6.3-astra \
   -c model_reasoning_effort="high" -c approval_policy="on-request" -c web_search="disabled" \
   --ignore-user-config --ignore-rules \
   --disable apps --disable plugins --disable goals --disable image_generation --disable hooks \
   --json --color never --output-last-message <file> "<critic + document>" </dev/null
 ```
 
-**Antigravity** runs in plan mode and in a sandbox, as the `plan-reviewer` agent you installed:
+**Antigravity** runs in plan mode and in a sandbox, as a reviewer agent that can read files and run commands:
 
 ```
-agy --mode plan --sandbox --agent plan-reviewer --add-dir <repository> \
+agy --mode plan --sandbox --agent plan-reviewer-<random> \
+  --add-dir <working directory> --add-dir <temporary folder> \
   --settings '{"permissions":{"allow":["command(ls)","command(grep)","command(cat)","command(head)","command(tail)","command(wc)"]}}' \
   --model gemini-4-neon-xhigh --print-timeout 1800s --output-format stream-json -p "<critic + document>" </dev/null
 ```
 
-`--settings` allows six commands that only read, `ls`, `grep`, `cat`, `head`, `tail` and `wc`, so the reviewer can look around your repository. The list holds for that run alone, in place of your own agy list, and your agy settings are not touched. Any other command is refused.
+`--settings` allows six commands that only read, `ls`, `grep`, `cat`, `head`, `tail` and `wc`, so the reviewer can look around your repository. The list holds for that run alone, in place of your own agy list, and your agy settings are not touched. In plan mode, any other command is refused.
+
+The agent is a small file that ships with the plugin. Each run writes it to a temporary folder, under a random name so that a repository cannot put its own in its place, and removes it at the end. If the removal fails, the command prints the path that is left.
 
 The critic is the reviewer's instructions. It ships with the plugin in `plugin/reviewers/`, and each skill adds a few lines on how to treat the document and deliver the answer. The document is the plan, or the file, you asked to review.
 
@@ -101,9 +106,10 @@ The critic is the reviewer's instructions. It ships with the plugin in `plugin/r
 
 The plugin has no server and collects nothing. The reviewer is a command line tool you installed, and it runs under your own account with that vendor:
 
-- **What is sent:** the plan or document under review, the names of the files and folders at the root of your repository, which the first check lists whatever the document is about, and every file the reviewer opens. It goes to Google for Antigravity, OpenAI for Codex, Anthropic for Claude, under the terms of your account with them.
-- **Where the reviewer can read:** Antigravity cannot read your home folder outside the repository, but it can read temporary and system folders such as `/tmp` and `/etc`. Codex can read anywhere: its sandbox blocks writes, not reads. Claude is not confined to the repository either. Beyond that, only the critic's instructions keep a reviewer inside the repository.
-- **What stays on your machine:** the reviewer's output, in your temporary folder. The plugin does not delete it.
+- **What is sent:** the plan or document under review, the names of the files in the folder Claude is working in, which the first check lists whatever the document is about, and what the reviewer reads: the files it opens and the output of its searches and commands. It goes to Google for Antigravity, OpenAI for Codex, Anthropic for Claude, under the terms of your account with them. If you set one of these tools to go through another provider, it goes there.
+- **What comes back to Claude Code:** the critique, the result of the first check, the local list of file names, the commands the reviewer ran and extracts of its error messages. They enter your conversation, and so reach the provider your Claude Code uses, whichever reviewer you pick.
+- **Where the reviewer can read:** Antigravity cannot read your home folder outside the folder Claude is working in, but it can read temporary and system folders such as `/tmp` and `/etc`. Codex can read anywhere: its sandbox blocks writes, not reads. Claude is not confined to the repository either. Beyond that, only the critic's instructions keep a reviewer inside the repository.
+- **What stays on your machine:** the reviewer's output and its event log, in your temporary folder. The plugin does not delete them, and a later review could read them. The tools may also keep a history of their own: Codex saves the session.
 - **Repository instructions:** Codex reads the repository's `AGENTS.md` as instructions, and headless Claude reads `CLAUDE.md`.
 
 ## Usage
@@ -118,20 +124,22 @@ The plugin has no server and collects nothing. The reviewer is a command line to
 > [you pick the points; Claude rewrites the plan and asks: another pass, approve, or keep discussing]
 ```
 
-You can also ask at any moment and name the reviewer: *"ask Antigravity about this plan"*, *"have Codex review the plan"*. If you ask without naming one (*"review the plan"*), Claude asks which reviewer to use. Another pass goes back to the same reviewer, which checks that its own points were fixed.
+You can also ask at any moment and name the reviewer: *"ask Antigravity about this plan"*, *"have Codex review the plan"*. If you ask without naming one (*"review the plan"*), Claude asks which reviewer to use. Another pass is a new review by the same reviewer, on the plan as it now stands. It does not get its earlier points: of the previous pass it sees only the `> **Review**:` line in the plan. So it can raise again a point you set aside.
 
 It works on any document, not only plans: *"review docs/auth-analysis.md"*, *"dai un'occhiata a questa specifica"*. The critic adapts to what it is reading:
 
-| The document | What every point must cite |
+| The document | What a point cites |
 |---|---|
-| a plan, or an analysis of this code | a `file:line` in the repository |
-| a specification, a proposal, a note not about this code | a verbatim quote from the document |
+| a plan, or an analysis of this code | a `file:line` in the repository, where it is about existing code |
+| a specification, a proposal, a note not about this code | a verbatim quote from the document, plus a `file:line` where it is about code |
+
+An omission cites neither. You can also name the critic you want, and yours wins.
 
 Only a plan gets the `> **Review**:` line. When you review one of your own files, the outcome is reported in the chat and nothing is written to the file. The answer comes back in the language of your conversation or document.
 
 ## The trace in the plan
 
-A review that nobody can see might as well not have happened. So the outcome is written into the plan itself, right under its title:
+A review that nobody can see might as well not have happened. So Claude is told to write the outcome into the plan itself, right under its title:
 
 ```
 > **Review**: Antigravity (`gemini-4-neon-xhigh`) — VERDICT: FAIL — 11 files read
@@ -141,9 +149,11 @@ A review that nobody can see might as well not have happened. So the outcome is 
 
 The line takes one of four forms: the review **ran**, it **failed** (`Plan NOT verified`), it **never started** (for example, the reviewer's tool is missing), or it was **not run**, either because the plan was trivial or because you chose to skip it. If a reviewer fails, the plugin reports the error and stops. It never retries on its own, and it never switches to another reviewer without asking you.
 
+Nothing checks that Claude wrote the line. A plan without it does not tell you whether it was reviewed.
+
 ## Customization
 
-- **Critic prompts:** `plugin/reviewers/plan-critic.md` and `plugin/reviewers/doc-critic.md`. Every reviewer uses the same two, so you can compare reviewers on the same document.
+- **Critic prompts:** `plugin/reviewers/plan-critic.md` and `plugin/reviewers/doc-critic.md`. Every reviewer uses the same two, so you can compare reviewers on the same document. To change them, edit them in a clone or a fork and add that as the marketplace ([how](docs/internals.md#developing-it-locally)): an install from GitHub is a copy, and an update replaces it.
 - **Models:** Antigravity reviews with `gemini-4-neon-xhigh` and runs its first check on the faster `gemini-4-hydrogen-low`. Codex uses `gpt-6.3-astra` at high effort. Override them with `PLAN_REVIEW_MODEL` (for example `gemini-4-neon-high` if you are short on time), `PLAN_REVIEW_PROBE_MODEL` and `PLAN_REVIEW_CODEX_MODEL`.
 - **Time limits:** an Antigravity review gets 10, 30 or 60 minutes, a Codex or Claude review 5, 15 or 30, chosen from the size of the document and of the repository. Override with `PLAN_REVIEW_TIMEOUT`, in seconds, and on the Claude side `PLAN_REVIEW_MAX_TURNS`.
 

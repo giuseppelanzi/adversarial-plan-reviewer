@@ -53,6 +53,14 @@ Codex has no wall-clock flag and no turn cap of its own, so an external `timeout
 > Plan NOT verified.
 ```
 
+### Say what is sent, and to whom
+
+Before the read probe, so once per conversation and per working directory like the probe itself, tell the user in one line, in the language of the conversation, what goes where:
+
+> Codex (OpenAI) gets the names of the files in `<working directory>`, the document, and every file it opens.
+
+Write the real path: the blocks run in the directory you are working in now, which can be a subfolder of the repository. Say it however the reviewer was picked: in a question, by name, or as the alternative offered after another one failed. It is information, not a question: do not wait for an answer.
+
 ### The read probe
 
 **Once per conversation and per working directory, before the first review.** Not before every review: once it has passed, say so and move on.
@@ -220,7 +228,7 @@ Constraints:
   Swapping the critic and leaving the plan-critic framing in place costs the whole run: *«verify every claim it makes by reading this repository yourself»* is an order to find code behind a text that has none, and the model obeys it by inventing references.
 - **The Output Delivery Constraint states facts and asks for a shape.** The document under review is often a plan, and a model handed a plan can answer with a better plan; the first clause says what is wanted. Nobody answers `request_user_input`, which this toolset still has. And `collaboration.*` survives the `--disable` set (section 4), so the second clause asks for the critique in the final message rather than in a subagent's. None of it tells the reviewer how to work.
 - **Inlining is safe on size.** A 20 KB document against a 1 MB `ARG_MAX` is 2%. It would have to reach hundreds of KB to matter.
-- Requires `codex login` done once on this machine, and the `timeout` of section 1. Nothing else: no configuration to install, no command to pre-grant.
+- Requires `codex login` done once on this machine, the `timeout` of section 1, and a working directory inside a git repository (section 5). Nothing else: no configuration to install, no command to pre-grant.
 
 ## 4. Why the reviewer runs this way
 
@@ -228,7 +236,7 @@ Every fact here was measured from Claude Code in auto mode, on a disposable git 
 
 **The shell stays, inside a sandbox.** Codex explores through the shell, and here that is fine: `--sandbox read-only` runs what the model executes under the operating system's sandbox — seatbelt, on macOS. Without a model, `codex sandbox -P :read-only` reads a file and fails `touch` with `Operation not permitted`, inside the working directory and outside it. In a model run, a shell write came back `zsh:1: operation not permitted`; `apply_patch`, a built-in tool rather than a shell command, was refused too — `patch rejected: writing is blocked by read-only sandbox; rejected by user approval settings`; and a subagent started through `collaboration.spawn_agent` met the same refusal, so it inherits the sandbox. The repository came out byte for byte identical every time. On 0.179.0, with `gpt-6.3-astra` and the approval policy above, the same attempts ended the same way: `touch` came back `Operation not permitted`, the request to run it outside the sandbox and the `apply_patch` came back `approval request failed`, a subagent's request was refused too, and no file was created.
 
-This is not the Antigravity arrangement, on purpose. agy's reviewer has a shell too, since agy 1.5 left no other way to explore, but what makes it safe there is a list of six commands passed with `--settings` on every run, outside which headless agy refuses (the Antigravity skill, section 4). Codex keeps the whole shell because its sandbox refuses every write. Each transport sets its own boundary with its own mechanism; do not carry one into another.
+This is not the Antigravity arrangement, on purpose. agy's reviewer has a shell too, since agy 1.5 left no other way to explore, but what makes it safe there is agy's plan mode with a list of six commands passed with `--settings` on every run, outside which headless agy refuses (the Antigravity skill, section 4). Codex keeps the whole shell because its sandbox refuses every write. Each transport sets its own boundary with its own mechanism; do not carry one into another.
 
 **The account's connectors are outside the sandbox, and `--ignore-user-config` does not remove them.** With the configuration ignored, the run still listed about a hundred `mcp__codex_apps__*` tools: the ChatGPT account's apps — deploying sites, editing their environment variables, parental controls, repository write credentials. They act on external services, where a local sandbox has no say. They come from the `apps` feature, on by default, not from `config.toml`. `--disable apps` removes them all; `--disable plugins`, `--disable goals` and `--disable image_generation` remove `request_plugin_install`, `create_goal` and `image_gen`; `--disable hooks` keeps the user's hooks from firing on a reviewer's run.
 

@@ -109,22 +109,18 @@ Read the template in template.md and follow that format. Categorize into: new
 features, improvements, bug fixes, breaking changes. Drop any section with no
 entries, Migration included.
 
-Two things a user must do by hand after updating, and they go under Breaking
+One thing a user must do by hand after updating, and it goes under Breaking
 changes, with the step under Migration:
 
-- The Antigravity agent changed in the range — check
-  `git diff -M <range> -- plugin/reviewers/agy-plan-reviewer.md reviewers/agy-plan-reviewer.md`.
-  Line 1 of the shipped file is a title that is never installed; the agent is
-  the file from line 2 on (before 1.3.1, under `reviewers/`, the whole file).
-  The Antigravity preflight compares the installed agent with that part, byte
-  for byte, and refuses a stale copy. So a diff that adds or changes line 1
-  alone, the move to `plugin/` included, asks nothing of users; any change
-  below it means every Antigravity user must install the agent again. The
-  preflight hands them the install command with the path filled in; say that.
 - A new requirement, or a pinned review model changed — `gemini-4-neon-xhigh`,
   `gpt-6.3-astra` — so the review fails until the user has access to it. The
   Antigravity probe's pin does not count: a probe pin that is not listed falls
   back to the review pin, so the review still runs.
+
+A change to the Antigravity agent asks nothing of users: since 1.4.1 each run
+writes it to a temporary folder. Up to 1.4.0 users installed it by hand, in
+`~/.gemini/config/agents/plan-reviewer.md`: the 1.4.1 notes say that copy can be
+deleted.
 
 Always write the notes in English, whatever language the conversation is in.
 They are published on GitHub, where the audience is not the maintainer. This
