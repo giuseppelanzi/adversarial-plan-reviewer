@@ -197,7 +197,7 @@ Constraints:
 
 Follow section 0 of the response protocol: report the error, give the remedy, **do not run another reviewer CLI on your own**.
 
-**Authentication or quota** — `.is_error` is true, or stderr mentions login, credit balance, or a 429. Report the message and let the user fix the account. Do not retry in a loop.
+**Authentication or quota** — `.is_error` is true, or stderr mentions login, credit balance, or a 429. Report the message and let the user fix the account. Do not retry on your own.
 
 **Unknown flag** — stderr contains `unknown option`. This CLI version does not know a flag the skill relies on. Report `claude --version` and the flag, and stop; the remedy is `claude update`. Never drop a flag to get past it: these flags are the command the user approved and what keeps the reviewer read-only. `--max-turns` alone bounds how long the run goes, not what it may do: if that is the one rejected, offer a run without it, and wait.
 
