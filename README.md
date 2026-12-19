@@ -154,7 +154,7 @@ Nothing checks that Claude wrote the line. A plan without it does not tell you w
 ## Customization
 
 - **Critic prompts:** `plugin/reviewers/plan-critic.md` and `plugin/reviewers/doc-critic.md`. Every reviewer uses the same two, so you can compare reviewers on the same document. To change them, edit them in a clone or a fork and add that as the marketplace ([how](docs/internals.md#developing-it-locally)): an install from GitHub is a copy, and an update replaces it.
-- **Models:** Antigravity reviews with `gemini-4-neon-xhigh` and runs its first check on the faster `gemini-4-hydrogen-low`. Codex uses `gpt-6.3-astra` at high effort. Override them with `PLAN_REVIEW_MODEL` (for example `gemini-4-neon-high` if you are short on time), `PLAN_REVIEW_PROBE_MODEL` and `PLAN_REVIEW_CODEX_MODEL`.
+- **Models:** Antigravity reviews with `gemini-4-neon-xhigh` and runs its first check on the faster `gemini-4-hydrogen-low`. Codex uses `gpt-6.3-astra` at high effort. Override them with `PLAN_REVIEW_MODEL` (for example `gemini-4-neon-high` if you are short on time), `PLAN_REVIEW_PROBE_MODEL` and `PLAN_REVIEW_CODEX_MODEL`. Claude has no model set here: it runs on your Claude Code default, the model a new session would start on, which may not be the one in your conversation. `PLAN_REVIEW_MODEL` does not apply to it; to use another model, ask for it when you ask for the review.
 - **Time limits:** an Antigravity review gets 10, 30 or 60 minutes, a Codex or Claude review 5, 15 or 30, chosen from the size of the document and of the repository. Override with `PLAN_REVIEW_TIMEOUT`, in seconds, and on the Claude side `PLAN_REVIEW_MAX_TURNS`.
 
 Set the variables in the environment you start Claude Code from.
