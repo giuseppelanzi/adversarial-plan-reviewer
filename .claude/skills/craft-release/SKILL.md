@@ -122,7 +122,7 @@ changes, with the step under Migration:
   below it means every Antigravity user must install the agent again. The
   preflight hands them the install command with the path filled in; say that.
 - A new requirement, or a pinned review model changed — `gemini-4-neon-xhigh`,
-  `gpt-6.1-sol` — so the review fails until the user has access to it. The
+  `gpt-6.3-astra` — so the review fails until the user has access to it. The
   Antigravity probe's pin does not count: a probe pin that is not listed falls
   back to the review pin, so the review still runs.
 

@@ -23,15 +23,40 @@ Write it from the plan document as it stands, not from memory of the discussion.
 
 The trace rule is the same one the other skills carry: whatever the outcome, the plan document ends up with a `> **Review**: …` line right after its title — section 4 of the response protocol.
 
-This reviewer never starts on its own. Picked in a question, it is named: that answer is the request, so run it without asking again. Another pass stays with it, unless the user names a different reviewer. The rest follows the response protocol like the other reviewers: you propose `ACCEPT` / `REJECT` for each point, the user chooses which points to take, and the plan changes on those alone.
+This reviewer never starts on its own. Picked in a question, it is named: that answer says which reviewer. The command itself still needs the user's go-ahead, once per conversation: *Ask before starting it*, section 1. Another pass stays with it, unless the user names a different reviewer. The rest follows the response protocol like the other reviewers: you propose `ACCEPT` / `REJECT` for each point, the user chooses which points to take, and the plan changes on those alone.
 
 The timing is the same as the other reviewers': *inside* plan mode, on the plan document, **before** proposing it with `ExitPlanMode`. Plan mode blocks writes, not reads, and the plan document is the one file you may edit — so the *review → choose → revise → propose* loop closes inside plan mode rather than forcing the user to reject a plan just to get it reviewed.
 
-## 1. Preflight — can the reviewer read this repo?
+## 1. Preflight — the user's go-ahead, and a read of this repo
+
+### Ask before starting it
+
+This skill starts a second Claude Code on the user's machine, so **the user approves the command before anything runs**, the probe included. Before the first `claude` call of a conversation, show the review command as it will run, with the numbers of the tier section 3 gives and a placeholder for the prompt:
+
+```
+timeout 900 claude -p --permission-mode plan --tools "Read,Grep,Glob" --strict-mcp-config --max-turns 40 --output-format json "<critic + document>"
+```
+
+Say what it means in a line or two: a second Claude Code, in plan mode, with three tools that only read; a short probe with the same flags goes first. Then ask with `AskUserQuestion`:
+
+- question: `Start this second Claude Code?`
+- header: `Start`
+- options, single choice: `Start it` / `Don't start it`
+
+Picking `Claude` in another question, or naming it in the request, chooses the reviewer; it is not this go-ahead. The answer holds for the conversation: the probe, the review and later passes, whose tier may differ. Any other change to the command — a `--model`, for instance — is a new command, so ask again.
+
+**`Don't start it` → nothing runs, the probe included.** Stamp the plan, offer `/adversarial-plan-reviewer:antigravity` or `/adversarial-plan-reviewer:codex` in one line, and wait:
+
+```
+> **Review**: Claude Code not run — the user did not approve the command.
+> Plan NOT verified.
+```
+
+### The read probe
 
 **Once per conversation and per working directory, before the first review.** Not before every review: once it has passed, say so and move on.
 
-The probe is a **dress rehearsal of the review**: same transport, same permission mode, same tool allowlist — only the prompt is shorter and the turn budget smaller. Keep it that way, or it stops predicting anything about the run it is meant to protect.
+The probe is a **dress rehearsal of the review**: same transport, same permission mode, same tool set — only the prompt is shorter and the turn budget smaller. Keep it that way, or it stops predicting anything about the run it is meant to protect.
 
 ```bash
 cd "${CLAUDE_PROJECT_DIR:-$PWD}" || exit 1
@@ -39,13 +64,13 @@ OUT="${TMPDIR:-/tmp}/plan-review-probe-claude.json"
 PROBE="List the names of the files and directories at the root of this repository, one per line, nothing else — no commentary, no code fences."
 
 echo "=== the real root ==="; ls -A
-claude -p --permission-mode plan --allowedTools "Read,Grep,Glob" --disallowedTools "Write,Edit,Bash" --max-turns 5 --output-format json "$PROBE" <"/dev/null" >"$OUT" 2>&1
+claude -p --permission-mode plan --tools "Read,Grep,Glob" --strict-mcp-config --max-turns 5 --output-format json "$PROBE" <"/dev/null" >"$OUT" 2>&1
 RC=$?
 echo "=== exit $RC ==="
 jq -r 'if .is_error then "PROBE ERROR: \(.result // .error // "unknown")" else (.result // empty) end' <"$OUT" 2>/dev/null || head -c 500 "$OUT"
 ```
 
-Half a minute, and it settles in one turn what otherwise fails at the end of a long run: credentials and quota, the allowlist, and whether the reviewer can see this directory at all.
+Half a minute, and it settles in one turn what otherwise fails at the end of a long run: credentials and quota, the flags this CLI version accepts, and whether the reviewer can see this directory at all.
 
 **Reading the result.** `ls -A` prints the real root for free — compare against it. It **passes** when the names are the ones of *this* directory, including at least one a model could not have guessed. It **fails** on an empty or missing `.result`, on `.is_error`, on prose instead of names, or on a plausible generic project — `src/`, `package.json` — that is not this one.
 
@@ -53,7 +78,7 @@ Half a minute, and it settles in one turn what otherwise fails at the end of a l
 
 **The probe is not a review.** No critic, no verdict, and it never counts toward files read.
 
-**Why this side has nothing to forward.** On the agy transport the tool set is fixed too, by the `plan-reviewer` agent and the command list it runs under, and what can still stop a review there is a refused read outside the workspace, which that skill reports with `--add-dir` as the remedy, or a command outside the list. Here the tool set is decided on the command line — `--allowedTools "Read,Grep,Glob"`, `--disallowedTools "Write,Edit,Bash"` — so the reviewer never asks for anything: it reads, or the run fails for a reason that has nothing to do with permissions. That is also why this probe is cheaper to trust and why a failure here points at credentials, quota or the turn ceiling instead.
+**Why this side has nothing to forward.** On the agy transport the tool set is fixed too, by the `plan-reviewer` agent and the command list it runs under, and what can still stop a review there is a refused read outside the workspace, which that skill reports with `--add-dir` as the remedy, or a command outside the list. Here the tool set is decided on the command line — `--tools "Read,Grep,Glob"`, with `--strict-mcp-config` — so the reviewer starts with three tools that read and nothing it would have to ask for: it reads, or the run fails for a reason that has nothing to do with permissions. That is also why this probe is cheaper to trust and why a failure here points at credentials, quota or the turn ceiling instead.
 
 ## 2. Locate the document, then pick the critic
 
@@ -129,10 +154,10 @@ $FRAMING
 $(cat "$PLAN")
 --- END DOCUMENT UNDER REVIEW ---"
 
-${TO:+$TO $REVIEW_TIMEOUT} claude -p \
+${TO:+"$TO"} ${TO:+"$REVIEW_TIMEOUT"} claude -p \
   --permission-mode plan \
-  --allowedTools "Read,Grep,Glob" \
-  --disallowedTools "Write,Edit,Bash" \
+  --tools "Read,Grep,Glob" \
+  --strict-mcp-config \
   --max-turns "$REVIEW_TURNS" \
   --output-format json \
   "$PROMPT" \
@@ -156,13 +181,15 @@ Constraints:
   ```
 
   Swapping the critic and leaving the plan-critic framing in place costs the whole run: *«verify every claim it makes by reading this repository yourself»* is an order to find code behind a text that has none, and the model obeys it by inventing references.
-- `--permission-mode plan` plus the explicit tool allowlist keeps the run read-only. Never `--dangerously-skip-permissions`.
+- **`--permission-mode plan`, `--tools "Read,Grep,Glob"` and `--strict-mcp-config` are one unit, and they keep the run read-only.** `--tools` sets which built-in tools exist for the run: measured on Claude Code 2.1.353, the reviewer starts with those three and no other. `--strict-mcp-config` leaves out the user's MCP servers and connectors, some of which can write to outside services. The user's settings and hooks stay on. Never drop one of the three, and never add a flag that widens the tools or turns permission prompts off.
+- **Reads are not confined to the repository.** Asked to read a file in another temporary directory, it did. The only fence is `plan-critic.md`'s rule that a path outside the repository goes under *What I could not verify*.
 - The response lives in `.result`. `.is_error` flags a failed run even when the exit code is 0.
 - **Redirect to a file, do not pipe into `jq`.** Reading the exit status through a pipe is not portable: `${PIPESTATUS[0]}` is bash-only and expands to nothing under zsh, which is what Claude Code's Bash tool actually runs. Redirecting first keeps `$?` meaningful in either shell.
+- **`TO` and its seconds are two expansions, not one.** zsh does not split an unquoted `${TO:+$TO 900}` into words: it would look for a program named `timeout 900` and exit 127.
 - `TO` is the portable timeout: GNU `timeout` is absent on a stock macOS, `gtimeout` comes from `brew install coreutils`. If neither exists the command runs unwrapped rather than failing with `command not found` — and then **`--max-turns` is the only ceiling left**, with nothing bounding the clock. At the short tier that was a footnote; at the deep tier it means the half-hour ceiling does not exist on that machine.
 - `</dev/null` is not decoration: without it `claude -p` blocks for 3s waiting on stdin and warns `no stdin data received in 3s`. The prompt goes in as an argument, never on stdin.
 - **Inlining is safe on size.** A 17 KB document against a 1 MB `ARG_MAX` is under 2%. It would have to reach hundreds of KB to matter.
-- **`--max-turns` moves with the timeout, never alone.** It caps the agent loop independently of the clock, so the two numbers *are* the tier and the tier is one unit — the table above. `PLAN_REVIEW_MAX_TURNS` overrides it as `PLAN_REVIEW_TIMEOUT` overrides the clock, and overriding one means deciding about the other. The flag works but is not listed in `claude --help`; if a future version rejects it, drop the flag rather than the review.
+- **`--max-turns` moves with the timeout, never alone.** It caps the agent loop independently of the clock, so the two numbers *are* the tier and the tier is one unit — the table above. `PLAN_REVIEW_MAX_TURNS` overrides it as `PLAN_REVIEW_TIMEOUT` overrides the clock, and overriding one means deciding about the other. The flag works but is not listed in `claude --help`; if a future version rejects it, see *Unknown flag* in section 4.
 - Add `--model` if the user wants a specific one. Default is fine otherwise.
 - No `@file` syntax here: the document is in the prompt, and the repo is what the reviewer reads on its own.
 
@@ -170,9 +197,9 @@ Constraints:
 
 Follow section 0 of the response protocol: report the error, give the remedy, **do not run another reviewer CLI on your own**.
 
-**Authentication or quota** — `.is_error` is true, or stderr mentions login, credit balance, or a 429. Report the message and let the user fix the account. Do not retry in a loop.
+**Authentication or quota** — `.is_error` is true, or stderr mentions login, credit balance, or a 429. Report the message and let the user fix the account. Do not retry on your own.
 
-**Unknown flag** — stderr contains `unknown option`. Name the flag, drop it, and re-run once. This is the one retry allowed here, because the fix is certain.
+**Unknown flag** — stderr contains `unknown option`. This CLI version does not know a flag the skill relies on. Report `claude --version` and the flag, and stop; the remedy is `claude update`. Never drop a flag to get past it: these flags are the command the user approved and what keeps the reviewer read-only. `--max-turns` alone bounds how long the run goes, not what it may do: if that is the one rejected, offer a run without it, and wait.
 
 **Turn limit** — the result mentions the max turns being reached. The critique is partial: say so before reporting it. It means the tier was too low, so offer the next one with **both** of its numbers — raising the turns under the same clock only changes which ceiling stops the run.
 
