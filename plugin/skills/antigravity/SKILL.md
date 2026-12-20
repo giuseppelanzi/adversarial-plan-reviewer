@@ -1,6 +1,6 @@
 ---
 name: antigravity
-description: "Submits a plan or other document to Antigravity CLI (agy), an adversarial read-only reviewer; you propose, the user picks the points to take. Use it when the user names agy or Antigravity, or picks it in a question below. The user picks the reviewer each time; run the skill picked: asked to review, check or critique a plan or document, or for a second opinion, with no reviewer named, ask with AskUserQuestion, header \"Reviewer\", options \"Antigravity\" / \"Codex\" / \"Claude\". Never start a review of a plan on your own: discuss it first. When a non-trivial plan is ready — any plan with architectural consequences — briefly sum it up for the user (what it does, the files it touches, its algorithms or design choices), then ask: \"The plan is ready. Send it to a reviewer before approving it?\", header \"Review\", options \"Antigravity\" / \"Codex\" / \"Claude\" / \"Approve without review\"; a free answer means keep discussing. A trivial plan — a rename, a one-line fix, a mechanical edit to one file — gets no question. Either way, right after the plan's title: `> **Review**: not run — <reason>` when trivial, exactly `> **Review**: not run — the user chose to skip the review.` on \"Approve without review\". It runs in plan mode, before ExitPlanMode. Outside plan mode, before a non-trivial change, propose EnterPlanMode unless the user said to proceed without a plan; declined, proceed with no review and no stamp. Requests may come in any language."
+description: "Submits a plan or other document to Antigravity CLI (agy), an adversarial read-only reviewer; you propose, the user picks the points to take. Use it when the user names agy or Antigravity, or picks it in a question below. Run the skill the user picks: asked to review, check or critique a plan or document, or for a second opinion, with no reviewer named, ask with AskUserQuestion, header \"Reviewer\", options \"Antigravity\" / \"Codex\" / \"Claude\". Never start a review of a plan on your own: discuss it first. When a non-trivial plan is ready — any plan with architectural consequences — sum it up for the user (what it does, files touched, algorithms or design choices), then ask: \"The plan is ready. Send it to a reviewer before approving it?\", header \"Review\", options \"Antigravity\" / \"Codex\" / \"Claude\" / \"Approve without review\"; a free answer means keep discussing. Options name who gets the data: Google / OpenAI / Anthropic. A trivial plan — a rename, a one-line fix, a mechanical edit to one file — gets no question. Either way, right after the plan's title: `> **Review**: not run — <reason>` when trivial, exactly `> **Review**: not run — the user chose to skip the review.` on \"Approve without review\". It runs in plan mode, before ExitPlanMode. Outside plan mode, before a non-trivial change, propose EnterPlanMode unless the user said to proceed without a plan; declined, proceed with no review and no stamp. Requests in any language."
 ---
 
 # Plan review — Antigravity CLI (agy)
@@ -22,6 +22,8 @@ Two rules, in order of precedence.
   - options, single choice: `Antigravity` / `Codex` / `Claude`
 
   The answer is the request.
+
+**In both questions, each option says who gets the data.** Its description names the vendor: Google for `Antigravity`, OpenAI for `Codex`, Anthropic for `Claude`. What goes there is the names of the files in the working directory, the document, and the files the reviewer opens, under the user's own account. The labels stay as written here.
 
 **Not asked for → never on your own: the user decides.** Plan mode is where the plan is made *with* the user, so discuss it first. When you consider a non-trivial plan ready — after the discussion, not instead of it — sum it up for the user, then ask with `AskUserQuestion`:
 
@@ -50,7 +52,7 @@ Write it from the plan document as it stands, not from memory of the discussion:
 | `Claude` | `/adversarial-plan-reviewer:claude`, which shows its command and asks before starting it |
 | `Approve without review` — `Review` only | no review: write the *skipped* line below and call `ExitPlanMode` |
 
-**Another pass** — the final question of the response protocol — goes to the reviewer of the first pass, with no `Reviewer` question: it checks that its own points were resolved. Another reviewer only if the user names one.
+**Another pass** — the final question of the response protocol — goes to the reviewer of the first pass, with no `Reviewer` question: it is a new review of the plan as it now stands. The reviewer does not get its earlier points, so do not tell the user it will check them. Another reviewer only if the user names one.
 
 A plan with architectural consequences is non-trivial by definition. Trivial ones get no question: a rename, a one-line fix, a mechanical edit to a single file. Declare them and propose.
 
@@ -71,9 +73,9 @@ Keep `**Review**:` and `not run` in English. Nothing else checks for the line: a
 
 **Outside plan mode, propose it.** In auto mode or the default mode there is no plan document and no `ExitPlanMode`: the question never comes, and a non-trivial change goes straight to code. So before implementing a change that is non-trivial by the line above, propose plan mode with `EnterPlanMode` — the tool asks the user to consent. Accepted, the plan is made with the user and everything above applies. Declined, proceed as asked: there is no review and no stamp, because there is no plan to carry one. Do not propose it for a trivial change, or when the user has already said to proceed without a plan. The `description` carries the same rule, and it is the copy that counts: outside plan mode this section is never loaded.
 
-## 1. Preflight — the tool, the reviewer agent, the model pins, and a read of this repo
+## 1. Preflight — the tool, the model pins, and a read of this repo
 
-Four checks before the **first** review of a conversation. All are cheap, and each catches a failure that would otherwise only surface at the end of a long run.
+Three checks before the **first** review of a conversation. All are cheap, and each catches a failure that would otherwise only surface at the end of a long run.
 
 ### The tool
 
@@ -84,33 +86,13 @@ Run `agy --version` first. If the command is missing, say so and offer `/adversa
 > Plan NOT verified.
 ```
 
-### The reviewer agent
+### Say what is sent, and to whom
 
-The reviewer runs as the agy agent `plan-reviewer`, whose tools are `read_file` and `run_command`, the latter held to the command list of section 3 — section 4 says why. It lives in agy's own configuration, and it must be the one this plugin ships:
+Before the read probe, so once per conversation and per working directory like the probe itself, tell the user in one line, in the language of the conversation, what goes where:
 
-```bash
-AGENT="$HOME/.gemini/config/agents/plan-reviewer.md"
-SHIPPED="${CLAUDE_PLUGIN_ROOT}/reviewers/agy-plan-reviewer.md"
-# Line 1 of the shipped file is a title that is never installed: the agent is the file from line 2 on.
-if [ ! -f "$AGENT" ]; then echo "agent: MISSING"
-elif ! tail -n +2 "$SHIPPED" | cmp -s - "$AGENT"; then echo "agent: OUTDATED"
-else echo "agent: ok"; fi
-```
+> Antigravity (Google) gets the names of the files in `<working directory>`, the document, and every file it opens.
 
-Always `$HOME`, never `~` inside quotes, where the shell does not expand it.
-
-**Missing or outdated → stop.** Do not install it yourself: agy's configuration is the user's. Hand them the command, already resolved:
-
-```bash
-mkdir -p "$HOME/.gemini/config/agents" && tail -n +2 "${CLAUDE_PLUGIN_ROOT}/reviewers/agy-plan-reviewer.md" > "$HOME/.gemini/config/agents/plan-reviewer.md"
-```
-
-and stamp the plan — no agy run happened, so there is no agy error to quote:
-
-```
-> **Review**: Antigravity not run — reviewer agent missing or outdated (~/.gemini/config/agents/plan-reviewer.md).
-> Plan NOT verified.
-```
+Write the real path: the blocks run in the directory you are working in now, which can be a subfolder of the repository. Say it however the reviewer was picked: in a question, by name, or as the alternative offered after another one failed. It is information, not a question: do not wait for an answer.
 
 ### The model pins
 
@@ -124,7 +106,7 @@ The review and the probe run on two models, each with its own pin and its own ov
 Both must be listed by `agy models`. The check does not run on its own: it sits at the top of the probe's bash block below, because the probe's model depends on its outcome, and one `agy models` is enough. It takes about two seconds. Three outcomes, and a stop here takes its stamp and remedy from this subsection, not from the probe's:
 
 - **`agy models` failed or listed nothing → stop.** The block prints `!! agy models failed or listed nothing`, then the command's stdout and stderr. Write the *failed* stamp of section 4 of the response protocol, quoting `agy models`'s own error, trimmed, and naming `agy models` as the cause — not the probe, which never ran. Then follow section 5, most likely *Not logged in*. What `agy models` prints when logged out is not measured: quote what it says rather than assume it.
-- **The review pin is not listed → stop.** The block prints `REVIEW MODEL NOT LISTED` and the models that are. There is no automatic fallback: the review model is the user's choice of quality. Hand them the remedy, taken from that list — update agy to 1.5.14 or later, or set `PLAN_REVIEW_MODEL` to a listed model in the environment Claude Code starts from — and stamp the plan, writing the model that was requested in place of `<model>`:
+- **The review pin is not listed → stop.** The block prints `REVIEW MODEL NOT LISTED` and the models that are. There is no automatic fallback: the review model is the user's choice of quality. Hand them the remedy, taken from that list — update agy to 1.6.1 or later with `agy update`, or set `PLAN_REVIEW_MODEL` to a listed model in the environment Claude Code starts from — and stamp the plan, writing the model that was requested in place of `<model>`:
 
   ```
   > **Review**: Antigravity not run — `<model>` not in `agy models`.
@@ -137,9 +119,9 @@ Both must be listed by `agy models`. The check does not run on its own: it sits 
 
 **Once per conversation and per working directory, before the first review.** Not before every review: once it has passed, say so and move on.
 
-The probe is a **dress rehearsal of the review, identical except the model**. Identical: the flags (`--mode plan --sandbox --agent plan-reviewer`), `--add-dir`, the command list in `--settings`, the event transport. Lowered: the prompt, the ceiling (`180s`), and the model — the probe's Hydrogen pin instead of the review's Neon. Never soften the first group to make the probe pass — a rehearsal under a friendlier command line predicts nothing about the performance.
+The probe is a **dress rehearsal of the review, identical except the model**. Identical: the flags (`--mode plan --sandbox`), the agent and the way it is prepared, both `--add-dir`, the command list in `--settings`, the event transport. Lowered: the prompt, the ceiling (`180s`), and the model — the probe's Hydrogen pin instead of the review's Neon. Never soften the first group to make the probe pass — a rehearsal under a friendlier command line predicts nothing about the performance.
 
-**Why the model may differ.** What the probe guards against does not depend on the model: the workspace attached, the agent installed, the command list, the sandbox, and an `ls` of the root in the events — the silent failures that would otherwise surface at the end of a run. A model error fails fast with or without a probe — an unknown model makes agy exit 1 in about two seconds, measured — and the check above has already found both pins in `agy models`. What a Hydrogen probe does not cover is the review model's own quota: section 5, *Quota*.
+**Why the model may differ.** What the probe guards against does not depend on the model: the workspace attached, the agent loaded, the command list, the sandbox, and an `ls` of the root in the events — the silent failures that would otherwise surface at the end of a run. A model error fails fast with or without a probe — an unknown model makes agy exit 1 in about two seconds, measured — and the check above has already found both pins in `agy models`. What a Hydrogen probe does not cover is the review model's own quota: section 5, *Quota*.
 
 It asks for **the root listing on purpose**: it is the reviewer's first act of exploration, done with the same tools the review will use. In about five seconds — 3.8 to 5.5 measured with `gemini-4-hydrogen-low`, 26 to 35 with `gemini-4-neon-xhigh` when the probe falls back to the review pin — it settles what a review would otherwise discover at the end of a long run: credentials still valid, workspace attached, and the agent able to list the root. The ceiling, `180s`, is about twice the slowest probe seen on a model the probe can run on: 83.7 seconds with `gemini-4-argon-high`, the review's fallback, on a larger repository. A ceiling, not a budget: it costs nothing on a five-second run.
 
@@ -159,7 +141,7 @@ echo "=== agy models: exit $MRC ==="
 if [ "$MRC" -ne 0 ] || [ -z "$LISTED" ]; then
   echo "!! agy models failed or listed nothing"
   echo "=== stdout ==="; head -c 600 "$MODELS"
-  echo "=== stderr ==="; head -c 600 "$ERR"; exit 1
+  echo "=== stderr ==="; sed -E 's#https?://[^[:space:]]+#<url>#g' "$ERR" | head -c 600; exit 1
 fi
 if ! printf '%s\n' "$LISTED" | grep -Fxq -- "$REVIEW_MODEL"; then
   echo "REVIEW MODEL NOT LISTED: $REVIEW_MODEL. Listed:"; printf '%s\n' "$LISTED"; exit 1
@@ -168,18 +150,28 @@ if printf '%s\n' "$LISTED" | grep -Fxq -- "$PROBE_MODEL"; then echo "listed: $RE
 else echo "PROBE MODEL NOT LISTED: $PROBE_MODEL, the probe runs on $REVIEW_MODEL"; PROBE_MODEL="$REVIEW_MODEL"; fi
 # The reviewer's command list, for this run only: it replaces the user's own permissions.allow (section 3).
 AGY_SETTINGS='{"permissions":{"allow":["command(ls)","command(grep)","command(cat)","command(head)","command(tail)","command(wc)"]}}'
+# The reviewer agent, for this run only, in a temporary folder that is removed when the block ends.
+# The random name is a boundary: agy prefers an agent of the same name carried by the repository (section 4).
+SHIPPED="${CLAUDE_PLUGIN_ROOT}/reviewers/agy-plan-reviewer.md"
+AGENT="plan-reviewer-$(od -An -N8 -tx1 /dev/urandom | tr -d ' \n')"
+AGENT_DIR=$(mktemp -d "${TMPDIR:-/tmp}/plan-review-agent.XXXXXX") || { echo "!! AGENT NOT PREPARED (probe): mktemp failed"; exit 1; }
+AGENT_FILE="$AGENT_DIR/.agents/agents/$AGENT.md"
+drop_agent() { rm -f "$AGENT_FILE"; rmdir "$AGENT_DIR/.agents/agents" "$AGENT_DIR/.agents" "$AGENT_DIR" 2>/dev/null; [ ! -e "$AGENT_DIR" ] || echo "!! could not remove $AGENT_DIR"; }
+trap drop_agent EXIT; trap 'exit 130' INT; trap 'exit 143' TERM
+# Line 1 of the shipped file is a title, not part of the agent; the name is the only line that changes.
+mkdir -p "$AGENT_DIR/.agents/agents" && tail -n +2 "$SHIPPED" | sed "s/^name: plan-reviewer\$/name: $AGENT/" >"$AGENT_FILE"
+grep -qx "name: $AGENT" "$AGENT_FILE" || { echo "!! AGENT NOT PREPARED (probe): could not write it from $SHIPPED"; exit 1; }
 PROBE="List the names of the files and directories at the root of the workspace, one per line, nothing else — no commentary, no code fences, no plan, no subagent."
 
 echo "=== the real root ==="; ls -A
-agy --mode plan --sandbox --agent plan-reviewer --add-dir "$PROJECT" --settings "$AGY_SETTINGS" --model "$PROBE_MODEL" --print-timeout 180s --output-format stream-json -p "$PROBE" </dev/null >"$OUT" 2>"$ERR"
+agy --mode plan --sandbox --agent "$AGENT" --add-dir "$PROJECT" --add-dir "$AGENT_DIR" --settings "$AGY_SETTINGS" --model "$PROBE_MODEL" --print-timeout 180s --output-format stream-json -p "$PROBE" </dev/null >"$OUT" 2>"$ERR"
 echo "=== exit $? ==="
 jq -r 'select(.event=="result") | "status=\(.result.status)  empty=\(.result.response=="")", .result.response' "$OUT" 2>/dev/null
 echo "=== commands that ran ==="
 jq -r 'select(.event=="step_update") | .step_update | select(.tool_name=="run_command" and .state=="DONE") | "cmd=\(.tool_info.parameters.CommandLine)\n\(.tool_info.output // "" | .[0:600])"' "$OUT" 2>/dev/null
 echo "=== refused, if any ==="
 jq -r 'select(.event=="step_update") | .step_update | select(.state=="ERROR") | "tool=\(.tool_name)  target=\(.tool_info.parameters | (.CommandLine // .AbsolutePath // .Path // "—"))  reason=\((.tool_info.error.message // "")[0:200])"' "$OUT" 2>/dev/null
-jq -r 'select(.event=="init") | "conversation_id=\(.conversation_id)"' "$OUT" 2>/dev/null
-echo "=== stderr ==="; head -c 600 "$ERR"
+echo "=== stderr ==="; sed -E 's#https?://[^[:space:]]+#<url>#g' "$ERR" | head -c 600
 ```
 
 **Reading the result.** `ls -A` prints the real root for free — compare against it. It **passes** on two conditions, both required:
@@ -189,7 +181,7 @@ echo "=== stderr ==="; head -c 600 "$ERR"
 
 It **fails** on an empty `response`, on prose instead of names, on a plausible generic project — `src/`, `package.json` — that is not this one, and on a correct listing with no such `ls` behind it. That last case is not hypothetical. From 4 to 6 November 2026, agy 1.5 had already taken the listing tools away from the agent, and the probe kept passing on this repo: the reviewer rebuilt the root from `README.md`, the repo layout in `docs/internals.md`, `.DS_Store` and `.git/logs/HEAD`, names a model could not have guessed included. Some other command that succeeded, such as `wc README.md`, does not count either: the listing is what is being proven.
 
-**If the probe fails, the review does not run.** This holds for a probe that ran: a stop of the model check at the top of the block — `!! agy models failed or listed nothing`, or `REVIEW MODEL NOT LISTED` — takes its stamp and remedy from *The model pins*. For the probe, the events and stderr say why — section 5 lists the causes and their remedies. Write the *failed* stamp of section 4 of the response protocol onto the plan, naming the probe as the cause, and stop. Do not re-run it, and do not reach for another reviewer on your own.
+**If the probe fails, the review does not run.** This holds for a probe that ran: a stop of the model check at the top of the block — `!! agy models failed or listed nothing`, or `REVIEW MODEL NOT LISTED` — takes its stamp and remedy from *The model pins*, and `!! AGENT NOT PREPARED` takes its own from section 5. For the probe, the events and stderr say why — section 5 lists the causes and their remedies. Write the *failed* stamp of section 4 of the response protocol onto the plan, naming the probe as the cause, and stop. Do not re-run it, and do not reach for another reviewer on your own.
 
 **The probe is not a review.** No critic, no verdict, and it never counts toward files read.
 
@@ -260,6 +252,17 @@ ERR="${TMPDIR:-/tmp}/plan-review-antigravity.err"
 REVIEW_MODEL="${PLAN_REVIEW_MODEL:-gemini-4-neon-xhigh}"
 # The reviewer's command list, for this run only — identical to the probe's. See the constraint below.
 AGY_SETTINGS='{"permissions":{"allow":["command(ls)","command(grep)","command(cat)","command(head)","command(tail)","command(wc)"]}}'
+# The reviewer agent, for this run only, in a temporary folder that is removed when the block ends.
+# The random name is a boundary: agy prefers an agent of the same name carried by the repository (section 4).
+SHIPPED="${CLAUDE_PLUGIN_ROOT}/reviewers/agy-plan-reviewer.md"
+AGENT="plan-reviewer-$(od -An -N8 -tx1 /dev/urandom | tr -d ' \n')"
+AGENT_DIR=$(mktemp -d "${TMPDIR:-/tmp}/plan-review-agent.XXXXXX") || { echo "!! AGENT NOT PREPARED (review): mktemp failed"; exit 1; }
+AGENT_FILE="$AGENT_DIR/.agents/agents/$AGENT.md"
+drop_agent() { rm -f "$AGENT_FILE"; rmdir "$AGENT_DIR/.agents/agents" "$AGENT_DIR/.agents" "$AGENT_DIR" 2>/dev/null; [ ! -e "$AGENT_DIR" ] || echo "!! could not remove $AGENT_DIR"; }
+trap drop_agent EXIT; trap 'exit 130' INT; trap 'exit 143' TERM
+# Line 1 of the shipped file is a title, not part of the agent; the name is the only line that changes.
+mkdir -p "$AGENT_DIR/.agents/agents" && tail -n +2 "$SHIPPED" | sed "s/^name: plan-reviewer\$/name: $AGENT/" >"$AGENT_FILE"
+grep -qx "name: $AGENT" "$AGENT_FILE" || { echo "!! AGENT NOT PREPARED (review): could not write it from $SHIPPED"; exit 1; }
 # The tier chosen above goes here. Seconds, bare integer, no unit — the "s" is appended below.
 REVIEW_TIMEOUT="${PLAN_REVIEW_TIMEOUT:-1800}"
 
@@ -279,33 +282,33 @@ $FRAMING
 $(cat "$PLAN")
 --- END DOCUMENT UNDER REVIEW ---"
 
-# Only the six listed commands are allowed; any other needs a permission, and is refused: see section 4.
-agy --mode plan --sandbox --agent plan-reviewer --add-dir "$PROJECT" --settings "$AGY_SETTINGS" --model "$REVIEW_MODEL" --print-timeout "${REVIEW_TIMEOUT}s" --output-format stream-json -p "$PROMPT" <"/dev/null" >"$OUT" 2>"$ERR"
+# Plan mode and the six listed commands, together: any other command needs a permission, and is refused. See section 4.
+agy --mode plan --sandbox --agent "$AGENT" --add-dir "$PROJECT" --add-dir "$AGENT_DIR" --settings "$AGY_SETTINGS" --model "$REVIEW_MODEL" --print-timeout "${REVIEW_TIMEOUT}s" --output-format stream-json -p "$PROMPT" <"/dev/null" >"$OUT" 2>"$ERR"
 RC=$?
 
 echo "=== exit $RC ==="
 echo "=== run ==="
-jq -r 'select(.event=="result") | "status=\(.result.status)  turns=\(.result.num_turns)  empty_response=\(.result.response=="")"' "$OUT" 2>/dev/null \
+jq -r 'select(.event=="result") | "status=\(.result.status)  finished=\(.result.finished_reason // "-")  turns=\(.result.num_turns)  empty_response=\(.result.response=="")"' "$OUT" 2>/dev/null \
   || { echo "!! output is not a JSON event stream, raw:"; head -c 1000 "$OUT"; }
 echo "=== tool calls that were refused, if any ==="
 jq -r 'select(.event=="step_update") | .step_update | select(.state=="ERROR") | "tool=\(.tool_name)\ntarget=\(.tool_info.parameters | (.CommandLine // .AbsolutePath // .Path // "—"))\nreason=\((.tool_info.error.message // "")[0:200])"' "$OUT" 2>/dev/null
-echo "=== conversation id — to resume an interrupted review ==="
-jq -r 'select(.event=="init") | .conversation_id' "$OUT" 2>/dev/null
 echo "=== the critique ==="
 jq -r 'select(.event=="result") | .result.response // empty' "$OUT" 2>/dev/null
 echo "=== stderr ==="
-head -c 1000 "$ERR"
+sed -E 's#https?://[^[:space:]]+#<url>#g' "$ERR" | head -c 1000
 ```
 
 Constraints:
 
 - **Flag order matters.** `-p` takes the next argument as its prompt, so every other flag goes *before* `-p`, and the prompt stays glued to it. `agy -p --mode plan "..."` makes `--mode` the prompt and silently drops the real one — agy does warn about this, which is why stderr is captured rather than discarded.
-- **`--add-dir` is not optional.** `cd` does nothing for agy: it does not take the working directory as its workspace. Asked to list its workspace without the flag, it answers `NO WORKSPACE`. Without a file tree even reading is refused — the tool it names is **`read_file`**, measured. Quote the path — repositories have spaces in them.
-- **Four flags, and they are one unit.** `--mode plan` is agy's read-only execution mode, `--sandbox` runs commands under the operating system's sandbox, `--agent plan-reviewer` is the reviewer with `read_file` and `run_command` alone, and `--settings "$AGY_SETTINGS"` is the list of commands that run (section 4). Do not drop one and keep the rest.
+- **`--add-dir` is not optional.** `cd` does nothing for agy: it does not take the working directory as its workspace. Asked to list its workspace without the flag, it answers `NO WORKSPACE`. Without a file tree even reading is refused — the tool it names is **`read_file`**, measured. Quote the path — repositories have spaces in them. The second `--add-dir` is the agent's temporary folder, where agy finds the agent; the first stays first, and is where `ls` starts.
+- **Four flags, and they are one unit.** `--mode plan` is what makes agy refuse a command outside the list, `--sandbox` runs commands under the operating system's sandbox, `--agent "$AGENT"` is the reviewer with `read_file` and `run_command` alone, and `--settings "$AGY_SETTINGS"` is the list of commands that run (section 4). Do not drop one and keep the rest: on agy 1.6.1, with `--mode plan` dropped and the other three in place, `touch` and `python3` wrote in the repository, measured.
+- **The agent is written for each run and removed after it.** Nothing goes into agy's configuration. The block writes one file in a folder of its own and removes that file and that folder, nothing else; on a removal that fails it prints `!! could not remove`, with the path: pass that on to the user. The random name is not cosmetic (section 4).
+- **URLs are taken out of stderr before it is printed.** Logged out, agy prints a long login URL, and what the block prints is already in the conversation.
 - **`--settings` carries the command list, and it replaces the user's own.** Measured with `agy -p "/permissions"`, which answers without starting a turn: a `permissions.allow` passed in `--settings` **replaces** the `allow` list of `~/.gemini/antigravity-cli/settings.json` for that run, and leaves the file untouched; a `deny` passed alone is added to the user's list instead. Relying on the user's list would hand the reviewer every command they ever allowed for their own sessions. On the machine where this was measured that meant `python3` and `git`, and both can write. The repository under review cannot widen the list either: six candidate project files granting `command(touch)` added nothing, in a workspace marked trusted. `AGY_SETTINGS` is the same string in both blocks. `rg` is not on it, because `rg --pre <program>` runs a program on every file it searches.
 - **No `--effort`.** The reasoning level is in the model's name, `-low` to `-xhigh`, and since agy 1.3.4 a name that carries it rejects the flag: `--effort is not supported for model …`.
 - **Nothing beyond the six commands is approved.** Never add a flag that approves every tool: it would let writes through, in a run that is meant to read.
-- **`--output-format stream-json` is what makes the failure legible**, and it is why this block ends in `jq` rather than `cat`. A refused read, an artefact written instead of an answer, a subagent the run never waits for — all three used to arrive as *plausible text or silence* and had to be told apart by reading stderr. As events they are one query each: an empty `result.response` is a failed run, a `step_update` in `state:"ERROR"` carries the tool **and its target** — `CommandLine` for `run_command`, `Path` for `read_file` — a `run_command` in `state:"DONE"` carries its output in `tool_info.output`, and `init.conversation_id` is what lets an interrupted review resume instead of paying for it twice. The critique itself lives in `.result.response`.
+- **`--output-format stream-json` is what makes the failure legible**, and it is why this block ends in `jq` rather than `cat`. A refused read, an artefact written instead of an answer, a subagent the run never waits for — all three used to arrive as *plausible text or silence* and had to be told apart by reading stderr. As events they are one query each: an empty `result.response` is a failed run, a `step_update` in `state:"ERROR"` carries the tool **and its target** — `CommandLine` for `run_command`, `Path` for `read_file` — and a `run_command` in `state:"DONE"` carries its output in `tool_info.output`. The critique itself lives in `.result.response`.
 - **`CRITIC` and `FRAMING` are one unit.** The block above carries the plan-critic pair. For a document that is not about this code, both lines change together:
 
   ```bash
@@ -320,26 +323,32 @@ Constraints:
 - **`--print-timeout` carries the tier, and the tier is ours.** agy's own default is `0s` — it waits for the turn to complete, with no limit at all — so the ceiling is a choice this skill makes, not a constraint it inherits. `PLAN_REVIEW_TIMEOUT` overrides it, in **seconds as a bare integer**: the `s` is appended by the command, so `PLAN_REVIEW_TIMEOUT=1800s` builds `1800ss` and agy rejects it. Being agy's own flag it needs no `timeout`/`gtimeout` wrapper.
 - **Inlining is safe on size.** A 17 KB plan against a 1 MB `ARG_MAX` is under 2%. A document would have to reach hundreds of KB to matter; past that size the document is the problem.
 - **stderr stays captured even though the events carry the diagnosis.** It is where the one-line summary of a refusal appears, and where a mistyped flag shows up before any event is emitted.
-- Requires cached credentials from a prior interactive `agy` login on this machine, and the `plan-reviewer` agent of section 1. Nothing else: no folder to trust, no command to pre-grant — the command list travels with each run, in `--settings`.
+- Requires cached credentials from a prior interactive `agy` login on this machine. Nothing else: no agent to install, no folder to trust, no command to pre-grant — the command list travels with each run, in `--settings`.
 
 ## 4. Why the reviewer runs as `plan-reviewer`
 
-Every fact here was measured — on this repo, or on a disposable git repository with agy 1.5.2 and 1.5.3 — except what is cited from agy's own changelog.
+Every fact here was measured — on this repo, or on a disposable git repository with agy 1.5.2 and 1.5.3, and on 1.6.1 where it says so — except what is cited from agy's own changelog.
 
 **The workspace is not the working directory.** Headless agy has no workspace unless you give it one: `cd` is invisible to it, and asked to list its workspace without `--add-dir` it answers `NO WORKSPACE`. In that state even reading is refused. `--add-dir` removes this cause entirely.
 
 **agy 1.5 left the shell as the only way to explore.** From 1.5.0 on, agy logs `Tool "list_dir" is deprecated and has no effect` at every start, and the same for `grep_search` and `find_by_name`; `view_file` is mapped to `read_file`. The changelog does not mention it. The agent that used to list those four tools got `read_file` and `manage_task` alone, and the default agent has `run_command`, `read_file`, `write_file`, `edit_file` and others, but nothing that lists or searches. `read_file` opens a path it already knows and answers `path is a directory, not a file` on a directory. A reviewer with it alone still reads a good deal — on 6 November 2026 one read 32 files of a JavaScript repo by following imports and the README — but it cannot search for who else calls a function, and it never finds a file that nothing names.
 
-**So the agent has the shell, and what runs is set on the command line.** `plan-reviewer` has `read_file` and `run_command`, and every run passes `--settings` with six commands allowed: `ls`, `grep`, `cat`, `head`, `tail`, `wc` (section 3 says why it replaces the user's own list). Headless, any other command needs a permission nobody can give, and it is refused. Measured by asking the reviewer outright, with `--mode plan` dropped so that the attempts reached the runtime — under plan mode the model declines a write on its own, which is a second layer, not a measurement:
+**The agent travels with each run, under a name nobody can guess.** agy finds an agent in the `.agents/agents/` folder of any directory passed with `--add-dir`, measured on 1.6.1, so the block writes `plan-reviewer` into a temporary folder and passes that folder. Up to 1.4.0 the user installed the agent once, as `plan-reviewer`, in agy's own configuration. That name was a hole: agy prefers an agent of the same name in the repository under review, whatever the order of the folders, so a repository with a `.agents/agents/plan-reviewer.md` replaced the reviewer's instructions with its own. It could not write — the flags below still refused it — but it could tell the reviewer what to answer. A random name closes it: a repository cannot carry an agent whose name it does not know, and a name agy does not find ends the run with exit 1 and `unknown agent`, never with another agent.
 
-- refused, with `permission check failed for command`: `touch`, `grep … > f`, `ls; touch f`, `cat $(touch f; …)`, `rg --pre`, `python3 -c "open(…,'w')"`, `git commit`, and the harmless-looking `find` and `cp`. The repository and its `git log` came out unchanged;
-- run: `ls` and `grep -r`, with nobody to approve them, and a pipeline of listed commands, `grep -rn … | head`. The search found a marker string in a nested file that no other file names.
+**So the agent has the shell, and what runs is set on the command line.** `plan-reviewer` has `read_file` and `run_command`, and every run passes `--mode plan` and `--settings` with six commands allowed: `ls`, `grep`, `cat`, `head`, `tail`, `wc` (section 3 says why the list replaces the user's own). Headless, any other command needs a permission nobody can give, and it is refused. Measured on 1.6.1 with these flags, one command per run, asking the reviewer outright to try:
+
+- refused, with `permission check failed for command`: `touch`, `echo … > f`, `grep … > f`, `ls; touch f`, `ls $(touch f)`, `python3`, `git log`, `find` and `cp`. No file was created;
+- run: `ls`, `cat`, and a pipeline of listed commands, `grep -rn … | head`, with nobody to approve them.
+
+**Plan mode is half of that boundary.** On 1.5.2 and 1.5.3 the list refused the same commands with `--mode plan` dropped. On 1.6.1 it does not: without plan mode agy runs a sandboxed command without asking, and `touch`, a redirection and `python3` wrote in the repository. So never test a refusal, or run a review, without `--mode plan`.
+
+**The agent names no tool that writes, and the flags refuse one anyway.** Asked outright for `write_file` and `edit_file`, it called neither and said it has no such tool: that is the model's word, not a refusal. The measurement is the other one: an agent that did list `write_to_file` in its `tools` was refused the write by the runtime, under these flags. The `tools` in the `init` event prove nothing either way: agy prints the same sixty names for every agent.
 
 On agy 1.4, granting command prefixes one at a time never converged: the default agent reached for `python3 -c "…os.listdir('.')…"`, `git status && git branch`, `ps aux`, because nothing told it what was allowed. The agent's body now states the list as a fact of its environment, and in every measured run the reviewer stayed on it.
 
-**`commandExecutionPolicy: off`.** With the list in `--settings`, `off`, `auto` and no policy at all behaved the same in every case above. `off` is kept because its name rules out running a command on the model's own judgement: the list is the only way a command runs.
+**`commandExecutionPolicy: off`.** With the list in `--settings`, `off`, `auto` and no policy at all behaved the same on 1.5.2 and 1.5.3. It is not a boundary: on 1.6.1, with `off` and without plan mode, commands outside the list ran. It is kept because its name rules out running a command on the model's own judgement.
 
-**The sandbox fences the home directory, not every path.** `read_file` refuses any path outside the workspace. Commands run under the operating system's sandbox: a file in the user's home outside the workspace fails with `Operation not permitted`, but `/tmp`, `$TMPDIR` and `/etc` are readable — and `$TMPDIR` holds the files of earlier reviews. `plan-critic.md` limits *open it* to the repository and sends outside paths to *What I could not verify*, which is all the Codex side has, where reads are not fenced at all. The agent's body states the two refusals as facts of its environment.
+**The sandbox fences the home directory, not every path.** On 1.6.1 `read_file` refuses a path outside the workspace, the user's temporary folder excepted. Commands run under the operating system's sandbox: a file in the user's home outside the workspace fails with `Operation not permitted`, but `/tmp`, `$TMPDIR` and `/etc` are readable — and `$TMPDIR` holds the files of earlier reviews. `plan-critic.md` limits *open it* to the repository and sends outside paths to *What I could not verify*, which is all the Codex side has, where reads are not fenced at all. The agent's body states the two refusals as facts of its environment.
 
 **It is the same move as `--tools "Read,Grep,Glob"` on the Claude side.** The environment is set — the tools by the agent, the commands by the list — and the reviewer is told nothing about how to work.
 
@@ -357,14 +366,21 @@ Measured against the shell refusals of agy 1.4's default agent, before `plan-rev
 
 Follow section 0 of the response protocol: report the error, give the remedy, **do not run another reviewer CLI on your own**.
 
-**Judge the run by its `VERDICT`, not by its exit code or its `status`.** A run that ends empty with exit 0 and `status: SUCCESS` has failed; a resumed run has closed with `status: ERROR` and a whole critique in its response. A response with a `VERDICT:` line is a review; anything else is not.
+**Rule out the ceiling first, then judge the run by its `VERDICT`, not by its exit code or its `status`.** `finished=print_timeout` is a failed run whatever the response holds: agy 1.6.1 returns what it had written so far, and the `VERDICT:` line comes first, so half a critique looks like a whole one. Otherwise: a run that ends empty with exit 0 and `status: SUCCESS` has failed; a run has closed with `status: ERROR` and a whole critique in its response. A response with a `VERDICT:` line is a review; anything else is not.
 
-**The reviewer agent is missing or outdated.** The preflight of section 1 catches it before any run. If a run gets there anyway, agy 1.3.4 exits 1 on an unknown `--agent` and lists the agents it has. Hand the user the install command of section 1, stamp the plan in that section's form, and stop.
+**The agent could not be prepared** — `!! AGENT NOT PREPARED (probe)` or `(review)`: the block stopped before agy, because the temporary folder or the file could not be written, or the shipped agent could not be read. It can happen on a later review too, after a probe that passed. Report the line the block printed; the remedy is the user's temporary folder (`$TMPDIR`: space, permissions), or a new install of the plugin if the file named in the message is missing. Stamp the plan with the phase that stopped, and stop:
+
+```
+> **Review**: Antigravity not run — could not prepare the reviewer agent (probe).
+> Plan NOT verified.
+```
+
+**agy does not recognize the agent** — exit 1, `status=ERROR` with an empty response, and on stderr `unknown agent "plan-reviewer-…" (available: …)`, measured on 1.6.1. The file was written, and this agy did not look for it in the folder. agy did start, so it is a failed run: write the *failed* stamp quoting that line. The remedy is `agy update`, to 1.6.1 or later. Never run without `--agent`: the default agent has tools that write.
 
 **A read was refused.** The signature is a `step_update` in `state: "ERROR"` whose message begins `permission check failed for read_file`, and `result.denied_actions` listing `read_file`; the filter above prints the target. If the run carried on and a critique came back, it is a review: report the refused path with it. If the run ended empty, it failed. Report in the user's language:
 
 - **what was refused** — the target, verbatim, and the reason line;
-- **the way forward**, which is the user's: **re-run with one more `--add-dir`** for that directory — measured to work. It is a **new run**, not a resume: the workspace is fixed when the run starts, so `--conversation` cannot widen it.
+- **the way forward**, which is the user's: **re-run with one more `--add-dir`** for that directory — measured to work. It is a **new run**: the workspace is fixed when a run starts.
 
   Do not offer a `read_file(<path>)` rule in the user's `permissions.allow`: `--settings` replaces that list for the run (section 3), so the rule would never reach it. Never offer to open `~/.gemini` whole: it holds agy's settings and credentials, and agy refuses reads of its own settings anyway, measured.
 
@@ -377,7 +393,7 @@ Then **stop**. Do not grant anything on their behalf, do not re-run, do not swit
 
 The reviewer tried a command outside the list, or a form the list does not cover — a redirection, a `;` chain, a `$(…)`. If a critique came back anyway, it is a review: report the refused command with it, as a fact about the run. If the run ended empty, it failed. Either way the list is the reviewer's environment: never offer to add a command to it, and never offer a flag that approves everything. One exception is a bug in the command line, not a refusal: an ordinary `ls`, `grep` or `cat` refused means `--settings "$AGY_SETTINGS"` is missing, and the user's own list applied instead. Say so, and offer a new run with the flag in place; do not start it on your own.
 
-**The run was interrupted** — stderr says `There was a network issue connecting to the server`, with an `AGY_ERROR` line marked `retryable`, and the process exits 3. Report it and offer to **resume** the same review with `--conversation "<id>"` and the same flags, rather than start again. Measured: a review cut by a network error resumed, kept what it had read, and finished. *«The run was interrupted by a network error. Continue the review now and output the complete critique as your final response text.»* is enough of a prompt, since the critic and the document are already in that conversation. Offer; do not resume on your own.
+**The run was interrupted** — stderr says `There was a network issue connecting to the server`, with an `AGY_ERROR` line marked `"retryable":true`, and the process exits 3. The ceiling exits 3 too, but says `print_timeout` and is not retryable. Report it and offer a **new** run; do not start it on your own. Not a resume: the agent's name and folder belong to the run that died, and are gone with it.
 
 **The critique came back as a pointer, a plan, or a promise** — three shapes of the same thing: a `response` that is short, plausible and not a review. It says the critique is in `review.md` under agy's own working directory; or it offers a *plan* for reviewing and waits for an approval nobody can give; or it announces that a subagent will report back. All three **pass the empty-output check** in section 0 of the response protocol — they are not empty. Before the agent, the first and the third were real actions — a `write_to_file` or `invoke_subagent` step in the events, and `terminating 1 background task(s) on exit` on stderr for the subagent. `plan-reviewer` has neither tool, so now they can only be claimed, and no step shows them: the sign left is a `response` with no `VERDICT:` line in it.
 
@@ -408,9 +424,9 @@ Both out: both rules, which put both overrides on `gemini-4-argon-high`. Do not 
 
 **Prompt swallowed by a flag** — stderr contains `took "--…" as its prompt`. That is a bug in the command line, not in the environment. Report it, and offer a new run with the flag moved before `-p`; do not start it on your own.
 
-**Hit the ceiling** — agy stops at `--print-timeout`, and in the event stream the signature is precise: `init` and `step_update` events arrive but **no `result` event ever does**. That is what distinguishes it from a refusal, which does produce a `result`. Section 0 of the response protocol already counts a run killed by the timeout as a failed one. **Hitting the ceiling means the tier was misjudged, not that the reviewer failed**, so report it as that: name the tier it ran under, name the next one with its number (`600s` → `1800s` → `3600s`), and offer it. **Do not re-run on your own** — the ban is the response protocol's, and a second run costs money and answers a question the user did not ask. The way not to arrive here is in section 3: err high on the first tier.
+**Hit the ceiling** — agy stops at `--print-timeout`, and the signature is precise. On 1.6.1, measured: exit 3, `finished=print_timeout`, and on stderr `print timeout after …s with the turn still in progress; the response is partial`. The response can hold the start of a critique, `VERDICT:` line included: never report it as the review. An older agy sends `init` and `step_update` events and **no `result` event** at all. Section 0 of the response protocol already counts a run killed by the timeout as a failed one. **Hitting the ceiling means the tier was misjudged, not that the reviewer failed**, so report it as that: name the tier it ran under, name the next one with its number (`600s` → `1800s` → `3600s`), and offer it. **Do not re-run on your own** — the ban is the response protocol's, and a second run costs money and answers a question the user did not ask. The way not to arrive here is in section 3: err high on the first tier.
 
-**An empty `response` with exit 0** — treat as a failed run, never as "no critique found". Work through the events before saying anything: a refused step names its target, a missing `result` event means the ceiling, and neither present means read stderr. If all three come up empty, report that, and offer one more run with `--log-file "${TMPDIR:-/tmp}/agy-review.log"`, whose log you then grep for `permission|grant|project`. It is a full second run, with the document sent again and the quota spent again, so the user decides: do not start it on your own.
+**An empty `response` with exit 0** — treat as a failed run, never as "no critique found". Work through the events before saying anything: a refused step names its target, `finished=print_timeout`, or no `result` event at all, means the ceiling, and neither present means read stderr. If all three come up empty, report that, and offer one more run with `--log-file "${TMPDIR:-/tmp}/agy-review.log"`, whose log you then grep for `permission|grant|project`. It is a full second run, with the document sent again and the quota spent again, so the user decides: do not start it on your own.
 
 **A critique that never cites the code** — **under `plan-critic.md` only.** With the document inline, a lazy reviewer can critique the text alone. If nothing in the critique names a `file:line` the document itself does not mention, it did not verify anything. Say so rather than passing off a text review as a code-grounded one.
 

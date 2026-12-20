@@ -52,6 +52,14 @@ Picking `Claude` in another question, or naming it in the request, chooses the r
 > Plan NOT verified.
 ```
 
+### Say what is sent, and to whom
+
+Before the read probe, so once per conversation and per working directory like the probe itself, tell the user in one line, in the language of the conversation, what goes where:
+
+> The second Claude Code (Anthropic) gets the names of the files in `<working directory>`, the document, and every file it opens.
+
+Write the real path: the blocks run in the directory you are working in now, which can be a subfolder of the repository. Say it however the reviewer was picked: in a question, by name, or as the alternative offered after another one failed. The first time, put it next to the `Start` question above. In another directory of the same conversation it comes back with the probe, while the go-ahead still holds.
+
 ### The read probe
 
 **Once per conversation and per working directory, before the first review.** Not before every review: once it has passed, say so and move on.
@@ -61,7 +69,7 @@ The probe is a **dress rehearsal of the review**: same transport, same permissio
 ```bash
 cd "${CLAUDE_PROJECT_DIR:-$PWD}" || exit 1
 OUT="${TMPDIR:-/tmp}/plan-review-probe-claude.json"
-PROBE="List the names of the files and directories at the root of this repository, one per line, nothing else — no commentary, no code fences."
+PROBE="List the names of the files and directories at the root of your working directory, one per line, hidden ones included, nothing else — no commentary, no code fences."
 
 echo "=== the real root ==="; ls -A
 claude -p --permission-mode plan --tools "Read,Grep,Glob" --strict-mcp-config --max-turns 5 --output-format json "$PROBE" <"/dev/null" >"$OUT" 2>&1
@@ -78,7 +86,7 @@ Half a minute, and it settles in one turn what otherwise fails at the end of a l
 
 **The probe is not a review.** No critic, no verdict, and it never counts toward files read.
 
-**Why this side has nothing to forward.** On the agy transport the tool set is fixed too, by the `plan-reviewer` agent and the command list it runs under, and what can still stop a review there is a refused read outside the workspace, which that skill reports with `--add-dir` as the remedy, or a command outside the list. Here the tool set is decided on the command line — `--tools "Read,Grep,Glob"`, with `--strict-mcp-config` — so the reviewer starts with three tools that read and nothing it would have to ask for: it reads, or the run fails for a reason that has nothing to do with permissions. That is also why this probe is cheaper to trust and why a failure here points at credentials, quota or the turn ceiling instead.
+**Why this side has nothing to forward.** On the agy transport the tool set is fixed too, by the agent each run carries and the command list it runs under, and what can still stop a review there is a refused read outside the workspace, which that skill reports with `--add-dir` as the remedy, or a command outside the list. Here the tool set is decided on the command line — `--tools "Read,Grep,Glob"`, with `--strict-mcp-config` — so the reviewer starts with three tools that read and nothing it would have to ask for: it reads, or the run fails for a reason that has nothing to do with permissions. That is also why this probe is cheaper to trust and why a failure here points at credentials, quota or the turn ceiling instead.
 
 ## 2. Locate the document, then pick the critic
 

@@ -17,12 +17,12 @@ Before treating the output as a review, check whether the CLI failed. The failur
 Treat the run as failed if any of these hold:
 
 - non-zero exit code with no critique
-- empty output — for `agy`, an empty stdout with exit 0 is the *normal* shape of a failure, so never read it as "no critique found"; for `codex`, the critique is the `--output-last-message` file, not stdout — stdout is the event stream and is never empty — so a missing or empty file is the failure
+- empty output — for `agy`, an empty stdout with exit 0 is the *normal* shape of a failure, so never read it as "no critique found"; for `codex`, the critique is the `--output-last-message` file, not stdout — stdout is the event stream, which fills as soon as a run starts whatever comes of it — so a missing or empty file is the failure
 - the output or stderr carries an authentication, quota, permission (`auto-denied`), or `command not found` error, and no critique came back
-- the process was killed by the timeout
+- the process was killed by the timeout, even if part of a critique came back: the `VERDICT:` line is written first, so a review cut in half has one
 - **the output is a pointer rather than a critique** — a short paragraph saying the review was written to a file, naming a path. It is not empty, so nothing above catches it. A review has a `VERDICT:` line and labelled points; anything else is a failed run, whatever it says about itself.
 
-The `VERDICT:` line decides, not the exit code and not a `status` field: a run can report success and be empty, and a resumed run has reported an error with a whole critique in it.
+With the timeout ruled out, the `VERDICT:` line decides, not the exit code and not a `status` field: a run can report success and be empty, and a run has reported an error with a whole critique in it.
 
 A run **killed by the ceiling** is a failed run too, and it is the only one whose cause you already know: the tier was misjudged, not the reviewer. Report the tier it ran under and offer the next one — each skill's table names them. Offering is not re-running, and point 3 below still holds.
 
@@ -86,7 +86,7 @@ Rewrite the plan on **the points the user took, and only those**, and show the d
 
 If, while applying a point they took, you find it is wrong after all, say so and why, instead of skipping it in silence.
 
-Then state the outcome and ask the final question — **another pass**, **approve** (`ExitPlanMode`), or **keep discussing**. Another pass goes to the reviewer of the first, with no question about which: it checks that its own points were resolved. A different reviewer only if the user names one.
+Then state the outcome and ask the final question — **another pass**, **approve** (`ExitPlanMode`), or **keep discussing**. Another pass goes to the reviewer of the first, with no question about which. It is a new review of the plan as it now stands: the reviewer does not get its earlier points, so do not tell the user it will check them. A different reviewer only if the user names one.
 
 - **a `[BLOCKING]` taken** → the plan changed where it would have broken: another pass is **recommended**. Recommend it; the user decides.
 - **only `[SHOULD-FIX]` or `[NOTE]` taken** → the plan is rewritten and no further pass is needed.
@@ -142,7 +142,7 @@ The third line, one of four:
 
 Quote the reviewer's own error in that first line, trimmed. Do not substitute a cause of your own: naming the wrong one is how a diagnosis nobody re-checks ends up stamped on every plan.
 
-**When the review never started** because the preflight stopped before any run — `agy` not found, the reviewer agent missing or outdated, or the review model not in `agy models`; `codex` not found, or no `timeout` / `gtimeout` for it; the command of the second Claude Code not approved by the user — there is no reviewer error to quote, so the block says what stopped it:
+**When the review never started** because something stopped before the reviewer was launched — `agy` not found, the review model not in `agy models`, or the reviewer agent that could not be prepared, for the probe or for the review itself; `codex` not found, or no `timeout` / `gtimeout` for it; the command of the second Claude Code not approved by the user — there is no reviewer error to quote, so the block says what stopped it:
 
 ```
 > **Review**: Antigravity not run — `agy` not found.
@@ -150,9 +150,11 @@ Quote the reviewer's own error in that first line, trimmed. Do not substitute a 
 ```
 
 ```
-> **Review**: Antigravity not run — reviewer agent missing or outdated (~/.gemini/config/agents/plan-reviewer.md).
+> **Review**: Antigravity not run — could not prepare the reviewer agent (probe).
 > Plan NOT verified.
 ```
+
+`(probe)` or `(review)`, the phase that stopped: the second can come after a probe that passed.
 
 ```
 > **Review**: Antigravity not run — `<model>` not in `agy models`.
