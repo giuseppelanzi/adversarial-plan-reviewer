@@ -1,11 +1,11 @@
 {
-  "name": "adversarial-plan-reviewer",
-  "displayName": "Adversarial Plan Reviewer",
-  "version": "1.4.1",
+  "name": "gadfly",
+  "displayName": "Gadfly: an adversarial review system for plans",
+  "version": "2.0.0",
   "description": "Adversarial review of Claude Code plans by an external reviewer (Antigravity CLI, headless Claude Code or Codex CLI) that reads your repository read-only: Claude proposes on each point, you choose which to take.",
   "author": { "name": "Giuseppe Lanzi", "url": "https://github.com/giuseppelanzi" },
-  "homepage": "https://github.com/giuseppelanzi/adversarial-plan-reviewer",
-  "repository": "https://github.com/giuseppelanzi/adversarial-plan-reviewer",
+  "homepage": "https://github.com/giuseppelanzi/gadfly",
+  "repository": "https://github.com/giuseppelanzi/gadfly",
   "license": "MIT",
   "icon": "./assets/icon.png",
   "keywords": ["review", "plan-mode", "adversarial", "second-opinion", "antigravity", "agy", "gemini", "codex"]

@@ -1,6 +1,6 @@
 # Response protocol
 
-Shared by the reviewer skills of the `adversarial-plan-reviewer` plugin. Applies once the reviewer's output is back.
+Shared by the reviewer skills of the `gadfly` plugin. Applies once the reviewer's output is back.
 
 The reviewer critiques, you propose, **the user decides**. You say what you would do with each point and why; the user chooses which points to take; you act on those and nothing else. That takes two turns, because you cannot know their choice until it arrives: **phase A** (sections 2 and 3, up to the question) right after the review, **phase B** (the rest of section 3, then sections 4 and 5) after their answer.
 
@@ -10,21 +10,30 @@ Write everything you produce — the proposals, the summary, any question to the
 
 The reviewer is told to answer in the language of the document under review. If it comes back in a different language anyway, quote its points in their original wording and write your own proposals in the conversation language.
 
-## 0. Check the reviewer actually ran
+## 0. Check that a review came back
 
-Before treating the output as a review, check whether the CLI failed. The failure modes are listed in each `SKILL.md`; the shared rules are these.
+Two checks, in this order. The skills list the signatures of their own CLI; the rules are here, once.
 
-Treat the run as failed if any of these hold:
+**First the run.** It failed, whatever text came with it, if any of these hold:
 
-- non-zero exit code with no critique
-- empty output — for `agy`, an empty stdout with exit 0 is the *normal* shape of a failure, so never read it as "no critique found"; for `codex`, the critique is the `--output-last-message` file, not stdout — stdout is the event stream, which fills as soon as a run starts whatever comes of it — so a missing or empty file is the failure
-- the output or stderr carries an authentication, quota, permission (`auto-denied`), or `command not found` error, and no critique came back
-- the process was killed by the timeout, even if part of a critique came back: the `VERDICT:` line is written first, so a review cut in half has one
-- **the output is a pointer rather than a critique** — a short paragraph saying the review was written to a file, naming a path. It is not empty, so nothing above catches it. A review has a `VERDICT:` line and labelled points; anything else is a failed run, whatever it says about itself.
+- the ceiling stopped it: the wrapper's `timeout`, agy's print timeout, Claude's turn limit;
+- the CLI says it failed: `.is_error` on the Claude side, any non-zero exit on the Codex side. agy is the exception: its exit code and its `status` decide nothing, since a run has reported an error with a whole critique in it;
+- there is no output. For `agy`, an empty response with exit 0 is the *normal* shape of a failure, so never read it as "no critique found". For `codex`, the critique is the `--output-last-message` file, not stdout, which is the event stream.
 
-With the timeout ruled out, the `VERDICT:` line decides, not the exit code and not a `status` field: a run can report success and be empty, and a run has reported an error with a whole critique in it.
+**Then the answer.** Both critics ask for the same shape, and a review has all of it:
 
-A run **killed by the ceiling** is a failed run too, and it is the only one whose cause you already know: the tier was misjudged, not the reviewer. Report the tier it ran under and offer the next one — each skill's table names them. Offering is not re-running, and point 3 below still holds.
+- the first line that is not blank is `VERDICT: PASS` or `VERDICT: FAIL`;
+- the last one is `END OF REVIEW`;
+- in between, at least one point, under *Critical points* or *Omissions*, or the line `No points.` — one or the other, never both;
+- `FAIL` if and only if a point is `[BLOCKING]`.
+
+A point is a numbered line that opens with its label, `N. [LABEL]`, the label in bold or not. Count only those: a critique can quote a verdict or a label, or show one in a code block, and that is not its own.
+
+Anything else is a failed run: no `END OF REVIEW`, so the answer was cut; a verdict with nothing under it; a `PASS` with a `[BLOCKING]`, or a `FAIL` without one; `No points.` next to a point; a few words saying that the critique is in a file, or will come from another agent, `VERDICT:` line included.
+
+**A failed run gives no review, even when it carries a critique.** Show the user what came back, as what it is. Its points are not offered for choice, and it leaves no verdict and no `Plan-Reviewed-By:` line on the plan.
+
+A run **killed by the ceiling** is the one failure whose cause you already know: the tier was misjudged, not the reviewer. Report the tier it ran under and offer the next one — each skill's table names them. Offering is not re-running, and point 3 below still holds.
 
 When the run failed:
 
@@ -38,17 +47,29 @@ When the run failed:
 
 The reviewer decides on its own how much to read, and a shallow review looks exactly like a thorough one unless the reader is told what it opened.
 
-Count the entries in the closing section — `Files read` under `plan-critic.md`, `Sources read` under `doc-critic.md`, possibly translated into the document's language — and carry that number into your summary. Report it as a **fact, not a verdict**.
+Count the entries in the closing section — `Files read` under `plan-critic.md`, `Sources read` under `doc-critic.md`, possibly translated into the document's language — and carry that number into your summary, as a **fact, not a verdict**. A short list is often the right answer: a first plan in a new repo, a plan that genuinely touches two files. You do not know the repo better than the user does.
 
-Resist the temptation to judge it. A short list is often the right answer: a first plan in a new repo, a greenfield project, a plan that genuinely touches two files. You do not know the repo better than the user does — give them the count and let them decide whether it is enough. If the section is missing entirely, say that instead of the number.
+Three cases, not two:
 
-Under `doc-critic.md` an **explicitly empty** list — *"the document is not about this repository"* — is a correct outcome and reports as such. It is not a shallow review, and it is not a broken run.
+- **the section is there** → the count;
+- **it says that nothing was opened** → 0. Under `doc-critic.md`, for a document that is not about this repository, that is a correct outcome;
+- **there is no such section** → *files read not stated*. Never write 0 for a number you do not have.
 
-The one case that *is* a failure is section 0's: no output at all. That is a broken run, not a shallow one, and it never gets reported as a review.
+### What shows that it verified
+
+With the document inline, a lazy reviewer can critique the text alone. So look for evidence, and report what is missing as a **warning next to the review** — never as a failed run:
+
+- **under `plan-critic.md`**, every point about code that exists, and is not marked `[UNVERIFIED]`, needs a valid `file:line`;
+- **under `doc-critic.md`**, every critical point needs a verbatim quote of the document, and one about code a valid `file:line` too;
+- an omission needs neither, under both: it has nothing to cite.
+
+A `file:line` is valid when it is well formed and its file is among the files read. One that the document already had counts as much as a new one: opening what the plan cites is the first thing the critic asks for. You are not checking that the line says what the point claims, so do not say that you did.
+
+The warning names the points without evidence. A critique made of omissions alone, or with no points, has none to name. What is left to say there is the count: under `plan-critic.md`, when no file was opened or the number is not stated, say that nothing shows the code was read.
 
 ## 2. Phase A — propose, point by point
 
-Report the reviewer's `VERDICT` line first, verbatim, then work through **every** point — `[BLOCKING]`, `[SHOULD-FIX]` and `[NOTE]` alike. A note is offered like the others: the reviewer thinks it does not change the plan, and the user may still take it.
+Report the reviewer's `VERDICT` line first, verbatim, then work through **every** point, the omissions included — `[BLOCKING]`, `[SHOULD-FIX]` and `[NOTE]` alike. A note is offered like the others: the reviewer thinks it does not change the plan, and the user may still take it.
 
 For each point:
 
@@ -57,6 +78,8 @@ For each point:
 **Proposal**: `ACCEPT` or `REJECT`. No third option, no "partially valid".
 
 **Consequence**: if you propose to accept, what concretely would change in the plan — not "I will take this into account". If you propose to reject, why it does not apply, with a `file:line` reference or the constraint that disproves it.
+
+The critics number the points in one run, omissions included. If a critique starts again from 1, give every point a number of its own and show the reviewer's next to it: the user picks points by number, and two points called 1 are two different changes.
 
 Rules:
 
@@ -78,7 +101,7 @@ After the proposals, ask the user **which points to take**, with `AskUserQuestio
 
 Say which points you propose to take. "None of these" takes no option of its own: the user writes it under *Other*, which the tool always offers.
 
-**With no points raised the two phases collapse into one turn**: no question about points, the final stamp at once (`No points raised` / `Plan unchanged: no points raised.`), and a final question offering only approval or more discussion — a second pass on a review with nothing in it makes no sense.
+**With no points raised the two phases collapse into one turn**: no question about points. On a plan, write the final stamp at once (`No points raised` / `Plan unchanged: no points raised.`), then a final question that offers only approval or more discussion: a second pass on a review with nothing in it makes no sense. On a document of the user's, report it and stop: no stamp, no question.
 
 ### What happens to the plan (phase B)
 
@@ -86,7 +109,7 @@ Rewrite the plan on **the points the user took, and only those**, and show the d
 
 If, while applying a point they took, you find it is wrong after all, say so and why, instead of skipping it in silence.
 
-Then state the outcome and ask the final question — **another pass**, **approve** (`ExitPlanMode`), or **keep discussing**. Another pass goes to the reviewer of the first, with no question about which. It is a new review of the plan as it now stands: the reviewer does not get its earlier points, so do not tell the user it will check them. A different reviewer only if the user names one.
+Then state the outcome and ask the final question — **another pass**, **approve**, or **keep discussing**. In plan mode, approve means `ExitPlanMode`. On a plan the client keeps in a sidebar there is nothing to call: it means waiting for the user's go-ahead. Another pass goes to the reviewer of the first, with no question about which. It is a new review of the plan as it now stands: the reviewer does not get its earlier points, so do not tell the user it will check them. A different reviewer only if the user names one.
 
 - **a `[BLOCKING]` taken** → the plan changed where it would have broken: another pass is **recommended**. Recommend it; the user decides.
 - **only `[SHOULD-FIX]` or `[NOTE]` taken** → the plan is rewritten and no further pass is needed.
@@ -102,21 +125,45 @@ One escalation, as a judgement you state rather than a threshold you count: if t
 
 The close below lives in the conversation and scrolls away. The plan document does not: it is what the user approves, and Claude Code keeps it under `~/.claude/plans/`. So the outcome goes there too, immediately after the document's `#` title.
 
-**In phase A** the block is provisional, so that the plan never looks unreviewed while the user chooses. It is the one change to the document in that phase:
+### The grammar
+
+One block of `>` lines. A later pass finds it, and the go-ahead for the plan reads it, by these parts, which stay in English and in this form whatever language the plan is in:
+
+- it opens with `> **Review**:`;
+- its first line ends with ` — state: <state>`, one of the six below;
+- the reviewers are called `Antigravity`, `Codex` and `Claude Code`;
+- the `> Plan-Reviewed-By:` lines, if any, come last.
+
+| State | When |
+|---|---|
+| `provisional` | a review came back, the user has not chosen yet |
+| `final` | the user chose, or there was nothing to choose |
+| `failed` | the reviewer started and gave no review — section 0 |
+| `not-run` | something stopped before the reviewer started |
+| `skipped` | the user chose to go without a review |
+| `trivial` | the plan is trivial, and got no question |
+
+A block with no state, two of them, or one that is not in the table reads as no stamp. That is every stamp written before 2.0.0.
+
+### The forms
+
+**A review came back — phase A.** Provisional, so that the plan never looks unreviewed while the user chooses. It is the one change to the document in that phase:
 
 ```
-> **Review**: Antigravity (`gemini-4-neon-xhigh`) — VERDICT: FAIL — 11 files read
+> **Review**: Antigravity (`gemini-4-neon-xhigh`) — VERDICT: FAIL — 11 files read — state: provisional
 > 8 points proposed (4 BLOCKING, 3 SHOULD-FIX, 1 NOTE) — awaiting the user's choice.
+> Plan-Reviewed-By: Antigravity (gemini-4-neon-xhigh)
 ```
 
-The same form for the other reviewers, with `Claude Code (<model>)` or ``Codex (`gpt-6.3-astra`, high)`` in the first line.
+The same form for the other reviewers, with `Claude Code (<model>)` or ``Codex (`gpt-6.3-astra`, xhigh)``. The model is the one the review block printed, never the one you run on.
 
-**In phase B** it becomes final — one line per line of section 5's close, the same three facts, not a second summary invented for the occasion:
+**Phase B** makes it final — one line per line of section 5's close, the same three facts, not a second summary invented for the occasion:
 
 ```
-> **Review**: Antigravity (`gemini-4-neon-xhigh`) — VERDICT: FAIL — 11 files read
+> **Review**: Antigravity (`gemini-4-neon-xhigh`) — VERDICT: FAIL — 11 files read — state: final
 > 7 points taken (3 BLOCKING, 3 SHOULD-FIX, 1 NOTE), 1 set aside (1 BLOCKING)
 > Plan rewritten on the points taken; another pass recommended (BLOCKING taken).
+> Plan-Reviewed-By: Antigravity (gemini-4-neon-xhigh)
 ```
 
 The second line takes one of four forms:
@@ -133,61 +180,64 @@ The third line, one of four:
 - `Plan unchanged: every point set aside.`
 - `Plan unchanged: no points raised.`
 
-**When the run failed** — section 0's case — the block is still written, in this form:
+**The run failed** — section 0's case. Quote the reviewer's own error, and do not substitute a cause of your own: naming the wrong one is how a diagnosis nobody re-checks ends up stamped on every plan.
 
 ```
-> **Review**: Antigravity produced no output — tool auto-denied or execution failed.
+> **Review**: Antigravity produced no output — read_file refused: /etc/hosts — state: failed
 > Plan NOT verified.
 ```
 
-Quote the reviewer's own error in that first line, trimmed. Do not substitute a cause of your own: naming the wrong one is how a diagnosis nobody re-checks ends up stamped on every plan.
-
-**When the review never started** because something stopped before the reviewer was launched — `agy` not found, the review model not in `agy models`, or the reviewer agent that could not be prepared, for the probe or for the review itself; `codex` not found, or no `timeout` / `gtimeout` for it; the command of the second Claude Code not approved by the user — there is no reviewer error to quote, so the block says what stopped it:
+**The review never started.** There is no reviewer error to quote, so the block says what stopped it. Where a phase is named it is `(probe)` or `(review)`: the second can come after a probe that passed.
 
 ```
-> **Review**: Antigravity not run — `agy` not found.
+> **Review**: Antigravity not run — <what stopped it> — state: not-run
 > Plan NOT verified.
 ```
 
-```
-> **Review**: Antigravity not run — could not prepare the reviewer agent (probe).
-> Plan NOT verified.
-```
+| Reviewer | What stopped it |
+|---|---|
+| any | `could not read the critic (review)`; `no temporary folder (probe)` |
+| Antigravity | `` `agy` not found ``; `` `agy` <version> is older than 1.6.1 ``; `` `agy models` failed: <its error> ``; `` `<model>` not in `agy models` ``; `could not prepare the reviewer agent (probe)`; `the prompt is over agy's limit (review)` |
+| Codex | `` `codex` not found ``; `` no `timeout` or `gtimeout` on this machine `` |
+| Claude Code | `the user did not approve the command`; `` `claude` not found `` |
 
-`(probe)` or `(review)`, the phase that stopped: the second can come after a probe that passed.
+`<model>` is the model the review was asked to run on — the pin, or the override. That is the case where the stamp matters most: a plan that was never verified but looks verified is worse than one that says it was not.
 
-```
-> **Review**: Antigravity not run — `<model>` not in `agy models`.
-> Plan NOT verified.
-```
-
-`<model>` is the model the review was asked to run on — the pin, or the `PLAN_REVIEW_MODEL` override — written in its place.
+**No review, by choice or by size.** One line, with the reason for a trivial plan:
 
 ```
-> **Review**: Codex not run — `codex` not found.
-> Plan NOT verified.
+> **Review**: not run — mechanical edit to a single file — state: trivial
+> **Review**: not run — the user chose to skip the review — state: skipped
 ```
 
-```
-> **Review**: Codex not run — no `timeout` or `gtimeout` on this machine.
-> Plan NOT verified.
-```
+### `Plan-Reviewed-By:`
+
+One line for each reviewer and company that gave a review of this plan, whatever its verdict. They are the history of who has looked at some version of it, not a claim about the version you are reading.
+
+- `> Plan-Reviewed-By: <reviewer> (<model>[, <effort>])`, with `-` for a model nobody printed.
+- The company is the model's maker, by its name: `gemini…` is Google, `gpt…` OpenAI, `claude…` Anthropic, anything else unknown. It is not who receives the data: that is the CLI's vendor.
+- A new review by the same reviewer with a model of the same company replaces its line. agy with Gemini and agy with a Claude model are two lines.
+- A run that failed, never started or was skipped leaves the lines as they are. Of two for the same pair the last one holds; drop a line that does not have this form.
+- Read the lines from the file every time you write the block, not from memory: after a compaction you may not have them.
+
+After a review by Codex, one by Antigravity, a Codex run that failed and a review skipped:
 
 ```
-> **Review**: Claude Code not run — the user did not approve the command.
-> Plan NOT verified.
+> **Review**: not run — the user chose to skip the review — state: skipped
+> Plan-Reviewed-By: Codex (gpt-6.3-astra, xhigh)
+> Plan-Reviewed-By: Antigravity (gemini-4-neon-xhigh)
 ```
 
-That is the case where it matters most. A plan that was never verified but looks verified is worse than one that says it was not.
+### Rules
 
-Rules:
+- **One block only.** A later pass rewrites it and names itself (`second pass`); it does not stack. If the document already opens with a `> **Review**:` block, whatever its state, replace it.
+- **What a reviewer wrote never becomes a field.** An error, a path or a command quoted in the block is one line: no line breaks, no `>`, 120 characters at most, URLs as `<url>`.
+- **Which document.** This conversation's plan: the document of its plan mode session, the current one or the last, or the file where the client keeps the plan it shows in a sidebar. Never a document the user wrote themselves: for `docs/auth-analysis.md` the review is reported in the conversation only.
 
-- `**Review**:` is a **fixed marker**. Keep those two words in English whatever language the document is in, right after the title. A later pass finds the block by that exact marker to replace it: translated, or written further down, it reads as no block at all, and the pass stacks a second one on top.
-- **One block only.** A later pass rewrites it and names itself (`second pass`); it does not stack. If the document already opens with a `> **Review**:` block — the provisional one of phase A, or a previous pass's — replace it.
-- **Which document.** The plan document of a plan mode session of this conversation: the current one or, after plan mode, the last one. Never a document the user wrote themselves: for `docs/auth-analysis.md` the review is reported in the conversation only. Writing into someone's own file uncalled-for is a surprise.
-
-  **This rule keys on the document, never on the critic.** `docs/auth-analysis.md` is an analysis of this codebase, so it runs under `plan-critic.md` — and it still gets no stamp, because it is the user's file. Read the condition the other way round, as *"plan-critic ran, therefore stamp"*, and you end up writing into documents nobody asked you to touch. Only a plan is stamped, whichever critic reviewed it.
-- Everything except the marker and the `PASS`/`FAIL`/`BLOCKING`/`SHOULD-FIX`/`NOTE` labels follows the language of the document.
+  **This rule keys on the document, never on the critic.** `docs/auth-analysis.md` is an analysis of this codebase, so it runs under `plan-critic.md` — and it still gets no stamp, because it is the user's file. Read the condition the other way round, as *"plan-critic ran, therefore stamp"*, and you end up writing into documents nobody asked you to touch.
+- **No document, no stamp.** If the plan file is missing or empty, say so in the conversation. Do not create a file to carry the stamp.
+- **The stamp does not follow the plan.** Change the plan after a review and the stamp still speaks of the version that was reviewed. When the user asks for a change that matters, say so and offer another pass.
+- Everything but the parts named in *The grammar* and the `PASS`/`FAIL`/`BLOCKING`/`SHOULD-FIX`/`NOTE` labels follows the language of the document.
 
 ## 5. Close
 
