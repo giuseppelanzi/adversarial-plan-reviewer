@@ -116,6 +116,13 @@ changes, with the step under Migration:
   `gpt-6.3-astra` — so the review fails until the user has access to it. The
   Antigravity probe's pin does not count: a probe pin that is not listed falls
   back to the review pin, so the review still runs.
+- A higher minimum version of a reviewer's command line tool. The README's
+  *Install* table has them: `codex` 0.180.0 since 2.0.0, `agy` 1.6.1. Compare
+  the table on the two sides of the range.
+- A new name for the plugin or its marketplace: an installed copy does not
+  follow it. Migration has the commands that remove the old plugin and the old
+  marketplace, then the ones that add the new, and a line for manual copies,
+  which nothing updates.
 
 A change to the Antigravity agent asks nothing of users: since 1.4.1 each run
 writes it to a temporary folder. Up to 1.4.0 users installed it by hand, in
@@ -152,7 +159,9 @@ came from.
 
 Then run `gh release list` to find out what publishing would actually do, and
 `gh release view v<version>` when a release for the tag is listed. Those reads
-are the only `gh` commands allowed in this step. Say which of the three cases
+are the only `gh` commands allowed in this step. Every `gh` command takes
+`-R giuseppelanzi/gadfly`: the repository was renamed, and a clone with an old or
+a second remote would send them elsewhere. Say which of the three cases
 applies before asking:
 
 - No release for the tag: a new draft will be created.
@@ -173,7 +182,7 @@ Only after that go-ahead, and only for the case you named in step 2.
 If a release for the tag exists, update it rather than creating a duplicate:
 
 ```
-gh release edit v<version> --notes-file ReleaseNotes/RELEASE_NOTES_<version>.md
+gh release edit v<version> -R giuseppelanzi/gadfly --notes-file ReleaseNotes/RELEASE_NOTES_<version>.md
 ```
 
 If the release turns out to be published and step 2 did not name that case —
@@ -184,7 +193,7 @@ If no release exists for the tag, create it as a draft, at the full hash of the
 new version's commit:
 
 ```
-gh release create v<version> --title "v<version>" --target <new-commit> --notes-file ReleaseNotes/RELEASE_NOTES_<version>.md --draft
+gh release create v<version> -R giuseppelanzi/gadfly --title "v<version>" --target <new-commit> --notes-file ReleaseNotes/RELEASE_NOTES_<version>.md --draft
 ```
 
 `--target` is always needed here: the tag does not exist yet, and without it
